@@ -35,9 +35,11 @@ export const JalaliDatePicker: React.FC<{
   placeholder?: string;
   ariaLabel: string;
   allowYearSelection?: boolean;
+  /** With allowYearSelection: how many years after this year the year list offers (birth dates: none). */
+  futureYears?: number;
   /** Past days, Fridays and official holidays cannot be picked (scheduling tasks and meetings). */
   blockOffDays?: boolean;
-}> = ({ value, onChange, placeholder = 'انتخاب تاریخ', ariaLabel, allowYearSelection = false, blockOffDays = false }) => {
+}> = ({ value, onChange, placeholder = 'انتخاب تاریخ', ariaLabel, allowYearSelection = false, futureYears = 0, blockOffDays = false }) => {
   const today = getCurrentJalali();
   const selected = value ? toJalali(value) : null;
   const [open, setOpen] = useState(false);
@@ -149,7 +151,7 @@ export const JalaliDatePicker: React.FC<{
           className="p-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl">
           <div className="flex items-center justify-between mb-2">
             <button type="button" onClick={() => shift(-1)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label="ماه قبل"><ChevronRight className="w-4 h-4" /></button>
-            <span className="flex items-center gap-1 text-sm font-extrabold text-slate-800 dark:text-slate-100">{allowYearSelection ? <><select aria-label="ماه تولد" value={view.jm} onChange={e => setView(v => ({...v, jm: Number(e.target.value)}))} className="bg-white dark:bg-slate-800 rounded p-1">{MONTHS.map((m,i) => <option key={m} value={i+1}>{m}</option>)}</select><select aria-label="سال تولد" value={view.jy} onChange={e => setView(v => ({...v, jy: Number(e.target.value)}))} className="bg-white dark:bg-slate-800 rounded p-1">{Array.from({length: 121}, (_,i) => today.jy-i).map(y => <option key={y} value={y}>{toPersianDigits(y)}</option>)}</select></> : <>{MONTHS[view.jm - 1]} {toPersianDigits(view.jy)}</>}</span>
+            <span className="flex items-center gap-1 text-sm font-extrabold text-slate-800 dark:text-slate-100">{allowYearSelection ? <><select aria-label="ماه" value={view.jm} onChange={e => setView(v => ({...v, jm: Number(e.target.value)}))} className="bg-white dark:bg-slate-800 rounded p-1">{MONTHS.map((m,i) => <option key={m} value={i+1}>{m}</option>)}</select><select aria-label="سال" value={view.jy} onChange={e => setView(v => ({...v, jy: Number(e.target.value)}))} className="bg-white dark:bg-slate-800 rounded p-1">{Array.from({length: 121 + futureYears}, (_,i) => today.jy + futureYears - i).map(y => <option key={y} value={y}>{toPersianDigits(y)}</option>)}</select></> : <>{MONTHS[view.jm - 1]} {toPersianDigits(view.jy)}</>}</span>
             <button type="button" onClick={() => shift(1)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" aria-label="ماه بعد"><ChevronLeft className="w-4 h-4" /></button>
           </div>
           <div className="grid grid-cols-7 gap-1 text-center">
