@@ -47,6 +47,8 @@ test('a lost connection while changing data: the result is uncertain, said so, n
 test('session over and no permission get clear words; the backend reason wins when it gave one', async () => {
   assert.equal((await runOperation({ kind: 'save', errorNotice: false }, answer({ ok: false, code: 'http.401', message: '401 Unauthorized' }))).message, SESSION_TEXT);
   assert.equal((await runOperation({ kind: 'save', errorNotice: false }, answer({ ok: false, code: 'http.403', message: '403 Forbidden' }))).message, FORBIDDEN_TEXT);
+  const bare = await runOperation({ kind: 'load', changesData: false, errorNotice: false }, answer({ ok: false, code: 'server.error', message: '500 Internal Server Error' }));
+  assert.equal(bare.message, 'خطایی در سرور رخ داد و عملیات انجام نشد. لطفاً دوباره تلاش کنید.');
   const own = await runOperation({ kind: 'approve', errorNotice: false }, answer({ ok: false, code: 'workflow.self_approval', message: 'ارسال‌کننده نمی‌تواند تأییدکننده باشد.' }));
   assert.equal(own.message, 'ارسال‌کننده نمی‌تواند تأییدکننده باشد.');
 });

@@ -72,8 +72,9 @@ export function describeFailure(result: { code?: string; message?: string }, cha
   }
   if (code === 'http.401' || code.startsWith('session.')) return { text: SESSION_TEXT, uncertain: false };
   const generic = !message || /^\d{3}\b/.test(message) || code.startsWith('http.');
-  if (code === 'http.403' && generic) return { text: FORBIDDEN_TEXT, uncertain: false };
-  if (/^http\.5\d\d$/.test(code) && generic) return { text: SERVER_ERROR_TEXT, uncertain: false };
+  // A bare status line ("500 Internal Server Error") says nothing to the user: the code or the status text tells which case it is.
+  if ((code === 'http.403' || /^403\b/.test(message)) && generic) return { text: FORBIDDEN_TEXT, uncertain: false };
+  if ((/^http\.5\d\d$/.test(code) || /^5\d\d\b/.test(message)) && generic) return { text: SERVER_ERROR_TEXT, uncertain: false };
   return { text: message || GENERIC_ERROR_TEXT, uncertain: false };
 }
 

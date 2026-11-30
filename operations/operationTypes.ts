@@ -10,7 +10,7 @@ export type OperationStatus = 'idle' | 'processing' | 'success' | 'error' | 'can
 /** The kind of work, which picks the default wording (see operationMessages.ts). */
 export type OperationKind =
   | 'create' | 'save' | 'update' | 'delete' | 'approve' | 'reject' | 'status' | 'submit'
-  | 'calculate' | 'import' | 'export' | 'upload' | 'bulk';
+  | 'calculate' | 'import' | 'export' | 'upload' | 'bulk' | 'load';
 
 /** What every backend call in this app already resolves to (see ProjectOutcome / Outcome in directory/). */
 export interface OperationResult {

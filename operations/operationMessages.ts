@@ -14,7 +14,9 @@ export const OPERATION_TEXT: Record<OperationKind, { title: string; success: str
   import: { title: 'در حال پردازش فایل...', success: 'اطلاعات با موفقیت وارد شد.' },
   export: { title: 'در حال آماده‌سازی فایل...', success: 'فایل با موفقیت آماده شد.' },
   upload: { title: 'در حال بارگذاری فایل...', success: 'فایل با موفقیت بارگذاری شد.' },
-  bulk: { title: 'در حال انجام عملیات گروهی...', success: 'عملیات گروهی با موفقیت انجام شد.' }
+  bulk: { title: 'در حال انجام عملیات گروهی...', success: 'عملیات گروهی با موفقیت انجام شد.' },
+  // Reading a page's data (only for pages that ask for it): the same screen, no success notice.
+  load: { title: 'در حال دریافت اطلاعات...', success: '' }
 };
 
 export const DEFAULT_DESCRIPTION = 'لطفاً تا تکمیل فرآیند منتظر بمانید.';

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useDirectory } from './DirectoryContext';
 import { portfolioApi, toPortfolioAction, toPortfolioProject } from '../services/backend/portfolio';
+import { runOperation } from '../operations/OperationService';
 import type { BackendPortfolioOverview, PortfolioAction, PortfolioProject } from '../services/backend/portfolio';
 
 export interface PortfolioOverview {
@@ -16,13 +17,19 @@ export interface PortfolioOverview {
  * One request at a time: callers that ask while a request is already on its way share it. React mounts a page twice in development
  * (StrictMode), which used to send the request twice; the same guard also covers a page shown twice at once.
  */
-let inFlight: ReturnType<typeof portfolioApi.overview> | null = null;
-function sharedOverview(): ReturnType<typeof portfolioApi.overview> {
-  if (!inFlight) {
-    inFlight = portfolioApi.overview();
-    void inFlight.finally(() => { inFlight = null; });
-  }
-  return inFlight;
+type Overview = Awaited<ReturnType<typeof portfolioApi.overview>>;
+/**
+ * The request runs as an operation, so the processing screen («در حال دریافت اطلاعات...») covers the page until the answer is
+ * here. The operation's key makes a second caller join the request already on its way.
+ */
+function sharedOverview(): Promise<Overview> {
+  return runOperation(
+    { kind: 'load', key: 'portfolio.overview', successMessage: false, changesData: false },
+    async () => {
+      const result = await portfolioApi.overview();
+      return { ok: result.ok, code: result.error?.code, message: result.error?.message, result };
+    }
+  ).then(outcome => outcome.result ?? { ok: false, error: { status: 0, code: outcome.code ?? 'failed', message: outcome.message ?? '' } });
 }
 
 /**
