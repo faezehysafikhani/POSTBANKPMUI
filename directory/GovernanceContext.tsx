@@ -41,6 +41,8 @@ export interface ProjectWorkflowView {
 
 interface GovernanceState {
   loading: boolean;
+  /** Reads the approval chains, switches, project settings, hand-overs and inbox the first time a screen needs them (not on sign-in or refresh). */
+  ensureLoaded: () => void;
   /** Approvals waiting for the signed-in user - their own and those of the people they stand in for - as the backend lists them. */
   inbox: BackendInstance[];
   /** True when the approval of this subject (the id of the risk, report, contract ...) is waiting for the signed-in user to decide. */
@@ -167,6 +169,9 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
   const [allowApprovedProgress, setAllowApprovedProgress] = React.useState(false);
   const [projectSettings, setProjectSettings] = React.useState<Map<string, ProjectGovernanceView>>(new Map());
   const [delegations, setDelegations] = React.useState<Delegation[]>([]);
+  /** A screen asked for these settings (see ensureLoaded); until then nothing is read. */
+  const [wanted, setWanted] = React.useState(false);
+  const ensureLoaded = React.useCallback(() => setWanted(true), []);
 
   const refreshInbox = React.useCallback(async () => {
     if (!session) return;
@@ -204,14 +209,16 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
   React.useEffect(() => {
     if (!session) {
       setInbox([]); setGroups([]); setVisibility(ALL_ON); setAllowApprovedProgress(false); setProjectSettings(new Map()); setDelegations([]);
+      setWanted(false);
       return;
     }
+    if (!wanted) return;
     setLoading(true);
     void Promise.all([loadGroups(), loadSwitches(), loadProjectSettings(), loadDelegations()]).then(() => setLoading(false));
-  }, [session, loadGroups, loadSwitches, loadProjectSettings, loadDelegations]);
+  }, [session, wanted, loadGroups, loadSwitches, loadProjectSettings, loadDelegations]);
 
   // What is waiting for the user changes whenever a register, report or contract does (a decision, a new submission).
-  React.useEffect(() => { void refreshInbox(); }, [projects, refreshInbox]);
+  React.useEffect(() => { if (wanted) void refreshInbox(); }, [projects, refreshInbox, wanted]);
 
   const inboxIds = React.useMemo(() => new Set(inbox.map(i => i.subjectId)), [inbox]);
 
@@ -224,6 +231,7 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
 
   const value = React.useMemo<GovernanceState>(() => ({
     loading,
+    ensureLoaded,
     inbox,
     waitingForMe: subjectId => !!subjectId && inboxIds.has(subjectId),
     refreshInbox,
@@ -326,7 +334,7 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
       await loadDelegations();
       return { ok: true, restoreToUserId: ended.value?.restoreToUserId };
     }
-  }), [loading, inbox, inboxIds, refreshInbox, workflow, configured, visibility, allowApprovedProgress, projectSettings, delegations, loadProjectSettings, loadDelegations]);
+  }), [loading, ensureLoaded, inbox, inboxIds, refreshInbox, workflow, configured, visibility, allowApprovedProgress, projectSettings, delegations, loadProjectSettings, loadDelegations]);
 
   return React.createElement(GovernanceContext.Provider, { value }, children);
 };

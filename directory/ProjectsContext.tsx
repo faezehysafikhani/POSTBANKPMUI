@@ -49,6 +49,13 @@ interface ProjectsState extends PlanningOps, ContractOps {
    */
   setProjects: React.Dispatch<React.SetStateAction<Project[]>>;
   reload: () => Promise<void>;
+  /** Whether the full project data (registers, plans, contracts ...) has been read at least once. */
+  loaded: boolean;
+  /**
+   * Reads the full project data the first time a screen needs it. Nothing is read just by signing in or refreshing: the portfolio page
+   * and the menu numbers have calls of their own, and only screens that work on whole projects ask for this.
+   */
+  ensureLoaded: () => void;
   /** The backend's own checks on a project about to be saved (nothing is saved). Pass the project's id when it is an edit. */
   checkProject: (project: Project) => Promise<ProjectOutcome>;
   /** Creates the project and, when `submit` is set, sends it for approval. The backend decides the approval outcome. */
@@ -168,6 +175,9 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   const [error, setError] = React.useState<string | null>(null);
   const [projects, setProjects] = React.useState<Project[]>([]);
   const loaded = React.useRef(false);
+  /** A screen asked for the full data (see ensureLoaded); until then nothing is read. */
+  const [wanted, setWanted] = React.useState(false);
+  const [loadedOnce, setLoadedOnce] = React.useState(false);
   /** The Workflow instance that decides each register item, by item id. */
   const instanceByItem = React.useRef(new Map<string, string>());
   const [progressUpdates, setProgressUpdates] = React.useState<ProgressUpdate[]>([]);
@@ -235,6 +245,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     });
     setProjects(mapped);
     loaded.current = true;
+    setLoadedOnce(true);
     setLoading(false);
     return mapped;
   }, [session, directory.unitPathById, people]);
@@ -243,15 +254,20 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     await load();
   }, [load]);
 
-  // The people and organisation units are read first (the registers refer to people by account name, projects to units by path).
+  const ensureLoaded = React.useCallback(() => setWanted(true), []);
+
+  // Read only once a screen has asked for it. The people and organisation units are read first (the registers refer to people by
+  // account name, projects to units by path).
   React.useEffect(() => {
     if (!session) {
       loaded.current = false;
       setProjects([]);
-    } else if (!directory.loading) {
+      setWanted(false);
+      setLoadedOnce(false);
+    } else if (wanted && !directory.loading) {
       void reload();
     }
-  }, [session, reload, directory.loading]);
+  }, [session, reload, directory.loading, wanted]);
 
   // The AI notes on documents are the only thing still kept in this browser (see rememberLocalOnly).
   React.useEffect(() => {
@@ -481,6 +497,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     projects,
     setProjects,
     reload,
+    loaded: loadedOnce,
+    ensureLoaded,
 
     checkProject: async project => {
       if (!tenantId) return fail();
@@ -544,7 +562,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     deleteProject: async id => {
       const removed = await projectsApi.remove(id);
       if (!removed.ok) return fail(removed.error?.message, removed.error?.code);
-      await reload();
+      // Only read everything back when a screen had already read it (the portfolio page reads its own list again).
+      if (loaded.current) await reload();
       return { ok: true };
     },
 
@@ -552,7 +571,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     ...planningOps,
     ...contractOps,
     progressUpdates
-  }), [loading, error, projects, reload, load, tenantId, bodyOf, finish, registerOps, planningOps, contractOps, progressUpdates]);
+  }), [loading, error, projects, reload, loadedOnce, ensureLoaded, load, tenantId, bodyOf, finish, registerOps, planningOps, contractOps, progressUpdates]);
 
   return React.createElement(ProjectsContext.Provider, { value }, children);
 };
