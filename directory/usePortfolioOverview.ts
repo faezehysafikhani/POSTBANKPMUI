@@ -13,6 +13,19 @@ export interface PortfolioOverview {
 }
 
 /**
+ * One request at a time: callers that ask while a request is already on its way share it. React mounts a page twice in development
+ * (StrictMode), which used to send the request twice; the same guard also covers a page shown twice at once.
+ */
+let inFlight: ReturnType<typeof portfolioApi.overview> | null = null;
+function sharedOverview(): ReturnType<typeof portfolioApi.overview> {
+  if (!inFlight) {
+    inFlight = portfolioApi.overview();
+    void inFlight.finally(() => { inFlight = null; });
+  }
+  return inFlight;
+}
+
+/**
  * The portfolio page's data: one call (`GET /api/portfolio/overview`) when the page opens, with only the fields it shows. It does not
  * read the projects' registers, plans or contracts. The unit paths come from the directory (already read for the menu and forms).
  */
@@ -24,7 +37,7 @@ export function usePortfolioOverview(): PortfolioOverview {
 
   const reload = React.useCallback(async () => {
     setLoading(true);
-    const result = await portfolioApi.overview();
+    const result = await sharedOverview();
     if (result.ok && result.value) {
       setRaw(result.value);
       setError(null);
