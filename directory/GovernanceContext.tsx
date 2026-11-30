@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { withOperations } from '../operations/OperationService';
+import { GOVERNANCE_OPERATIONS } from '../operations/contextOperations';
 import type {
   Delegation, DynamicWorkflowSettings, ProjectContractPermissions, ProjectInvoicePermissions, VisibilitySettings, WorkflowEntityType, WorkflowStage
 } from '../types';
@@ -336,7 +338,9 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
     }
   }), [loading, ensureLoaded, inbox, inboxIds, refreshInbox, workflow, configured, visibility, allowApprovedProgress, projectSettings, delegations, loadProjectSettings, loadDelegations]);
 
-  return React.createElement(GovernanceContext.Provider, { value }, children);
+  // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
+  const withProcessing = React.useMemo(() => withOperations(value, GOVERNANCE_OPERATIONS), [value]);
+  return React.createElement(GovernanceContext.Provider, { value: withProcessing }, children);
 };
 
 export const useGovernance = () => React.useContext(GovernanceContext);

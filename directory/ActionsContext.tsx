@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { withOperations } from '../operations/OperationService';
+import { ACTION_OPERATIONS } from '../operations/contextOperations';
 import type { ActionItem, ProgressUpdate, WorkStatus } from '../types';
 import { useAuth } from './AuthContext';
 import { useDirectory } from './DirectoryContext';
@@ -158,7 +160,9 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
     }
   }), [loading, error, actions, updates, load, loaded, ensureLoaded, directory.unitIdByPath, directory.unitPathById, people, projects, tenantId]);
 
-  return React.createElement(ActionsContext.Provider, { value }, children);
+  // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
+  const withProcessing = React.useMemo(() => withOperations(value, ACTION_OPERATIONS), [value]);
+  return React.createElement(ActionsContext.Provider, { value: withProcessing }, children);
 };
 
 export const useActions = () => React.useContext(ActionsContext);

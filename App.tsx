@@ -10,6 +10,8 @@ import { ActionsProvider, useActions } from './directory/ActionsContext';
 import { StrategyProvider, useStrategy } from './directory/StrategyContext';
 import { GovernanceProvider, useGovernance } from './directory/GovernanceContext';
 import { MenuCountsProvider, useMenuCounts } from './directory/MenuCountsContext';
+import { GlobalOperationProvider } from './operations/GlobalOperationProvider';
+import { notifySuccess, runOperation } from './operations/OperationService';
 import { projectErrorText } from './services/backend/errors';
 import type { ProjectOutcome } from './directory/ProjectsContext';
 import { toUiUser, uiRoleOfSession } from './services/backend/mappers';
@@ -261,19 +263,15 @@ const AppContent = () => {
                 handleNavigate(`create_${outcome.project.type}_details`, { project: outcome.project, type: outcome.project.type });
             return;
         }
+        // One success notice for the operation (the processing screen has already closed), in the wording that says what happened.
         if (mode === 'draft') {
-            setInfoModal({ title: t('saveProject'), message: t('projectSavedAsDraft') });
+            notifySuccess(t('projectSavedAsDraft'));
         }
         else if (outcome.project?.approvalStatus === 'Approved') {
-            setInfoModal({
-                title: t('saveProject'),
-                message: language === 'fa'
-                    ? 'پروژه با موفقیت ایجاد و فعال گردید.'
-                    : 'Project has been successfully created and activated.'
-            });
+            notifySuccess(language === 'fa' ? 'پروژه با موفقیت ایجاد و فعال گردید.' : 'Project has been successfully created and activated.');
         }
         else {
-            setInfoModal({ title: t('sendForApproval'), message: t('projectSubmittedForApproval') });
+            notifySuccess(t('projectSubmittedForApproval'));
         }
         handleNavigate('portfolio');
     };
@@ -286,6 +284,7 @@ const AppContent = () => {
         // «تصمیم ۲»: changing the manager, dates, cost, goal or requirements of an approved charter sends it for approval again.
         const before = projects.find(p => p.id === project.id);
         if (mode !== 'sent' && before?.approvalStatus === 'Approved' && outcome.project?.approvalStatus === 'Pending Approval') {
+            // This one changes what the user should expect next, so it stays a dialog they confirm.
             setInfoModal({
                 title: t('updateProject'),
                 message: language === 'fa'
@@ -294,12 +293,12 @@ const AppContent = () => {
             });
         }
         else if (mode === 'sent') {
-            setInfoModal(outcome.project?.approvalStatus === 'Approved'
-                ? { title: t('updateProject'), message: language === 'fa' ? 'پروژه با موفقیت فعال گردید.' : 'Project has been successfully activated.' }
-                : { title: t('sendForApproval'), message: t('projectSubmittedForApproval') });
+            notifySuccess(outcome.project?.approvalStatus === 'Approved'
+                ? (language === 'fa' ? 'پروژه با موفقیت فعال گردید.' : 'Project has been successfully activated.')
+                : t('projectSubmittedForApproval'));
         }
         else {
-            setInfoModal({ title: t('updateProject'), message: t('projectUpdatedSuccess') });
+            notifySuccess(t('projectUpdatedSuccess'));
         }
         if (!stayOnPage) {
             handleNavigate('portfolio');
@@ -553,28 +552,31 @@ const AppContent = () => {
         else
             await reassignItem(type, itemId, projectId, userId);
     };
+    // A hand-over is two steps (record it, then give the item to the new person): one processing screen and one notice for both.
     const handleDelegateTask = async (type: 'waterfall' | 'agile' | 'action', itemId: string | number, projectId: string | undefined, delegateeId: string) => {
-        const made = await governance.delegate(type, String(itemId), projectId, delegateeId);
-        if (!made.ok) {
-            setInfoModal({ title: t('error'), message: made.message || t('error') });
-            return;
-        }
-        await assignTo(type, String(itemId), projectId, delegateeId);
-        setInfoModal({ title: t('delegate'), message: t('taskDelegatedSuccess') });
+        const outcome = await runOperation({ kind: 'submit', title: language === 'fa' ? 'در حال واگذاری کار...' : 'Delegating...', successMessage: t('taskDelegatedSuccess'), errorNotice: false, ownsNotices: true }, async () => {
+            const made = await governance.delegate(type, String(itemId), projectId, delegateeId);
+            if (!made.ok) return made;
+            await assignTo(type, String(itemId), projectId, delegateeId);
+            return { ok: true };
+        });
+        if (!outcome.ok && outcome.status !== 'cancelled')
+            setInfoModal({ title: t('error'), message: outcome.message || t('error') });
     };
     const handleDeactivateDelegation = async (delegationId: string) => {
         const delegation = delegations.find(d => d.id === delegationId);
         if (!delegation)
             return;
         // The backend ends this hand-over and everything handed on after it, and says who the item goes back to.
-        const ended = await governance.endDelegation(delegationId);
-        if (!ended.ok) {
-            setInfoModal({ title: t('error'), message: ended.message || t('error') });
-            return;
-        }
-        if (ended.restoreToUserId)
-            await assignTo(delegation.type, delegation.itemId, delegation.projectId, ended.restoreToUserId);
-        setInfoModal({ title: t('deactivate'), message: t('delegationDeactivatedSuccess') });
+        const outcome = await runOperation({ kind: 'update', title: language === 'fa' ? 'در حال لغو واگذاری...' : 'Ending the delegation...', successMessage: t('delegationDeactivatedSuccess'), errorNotice: false, ownsNotices: true }, async () => {
+            const ended = await governance.endDelegation(delegationId);
+            if (!ended.ok) return ended;
+            if (ended.restoreToUserId)
+                await assignTo(delegation.type, delegation.itemId, delegation.projectId, ended.restoreToUserId);
+            return { ok: true };
+        });
+        if (!outcome.ok && outcome.status !== 'cancelled')
+            setInfoModal({ title: t('error'), message: outcome.message || t('error') });
     };
     // --- RENDER LOGIC ---
     const renderPage = (formActions?: React.ReactNode) => {
@@ -698,6 +700,7 @@ const AppContent = () => {
 export const App = () => {
     return (<LocalizationProvider>
             <ThemeProvider>
+                <GlobalOperationProvider>
                 <AuthProvider>
                     <MenuCountsProvider>
                     <DirectoryProvider>
@@ -713,6 +716,7 @@ export const App = () => {
                     </DirectoryProvider>
                     </MenuCountsProvider>
                 </AuthProvider>
+                </GlobalOperationProvider>
             </ThemeProvider>
         </LocalizationProvider>);
 };

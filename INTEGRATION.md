@@ -74,6 +74,31 @@ Plan and the list of backend additions: `docs/ui-integration/PLAN.md` in the bac
 * Still to do (next steps): the management dashboard (the default landing page), project details, task centre, approval centre and reports
   still use the full project read; each should get its own endpoint like the portfolio.
 
+## Operations: processing screen and notices (`operations/`)
+
+Everything the user does that changes data on the backend (create, save, update, delete, approve / reject, status change, submit,
+import / export, upload, bulk apply) runs through one place, `operations/OperationService.ts`:
+
+* **Processing screen** (`GlobalOperationOverlay`, mounted once in `App.tsx` by `GlobalOperationProvider`): a modal `<dialog>` over the
+  whole page with the system's logo (the administrator's from «ظاهر سامانه», else the product's), a ring in the selected theme's colour
+  and the operation's heading. The page under it cannot be clicked or reached with the keyboard; nothing is reloaded and forms keep
+  their values. It appears after 250 ms (quick operations never flicker; the request goes out at once), says so after 8 s, shows a
+  progress bar only when a task reports real progress, and fades out when the last running operation ends (several may run at once).
+* **Result**: success is the backend's own answer (`ok`), never the time taken. One success notice per operation (`operations/ToastHost.tsx`,
+  over `tmpb/utils/toast.ts`; identical notices are merged). Failures keep the screens' own error dialog (the form stays for a retry);
+  the layer rewords failures that have no reason of their own: connection lost / timeout while changing data = "result unknown, check
+  before retrying" (never retried automatically), session over, no permission, server fault.
+* **Double submits**: the same operation on the same item while it runs joins the running request instead of sending it again.
+* **Where it is wired**: the data contexts' write functions are wrapped once (`operations/contextOperations.ts`: kind and wording per
+  function), so every screen gets it without code of its own. Not wrapped on purpose: reads, searches, lists, the schedule table's
+  autosaved cell edits, background refreshes.
+* **New code**: add the function to `contextOperations.ts`, or run it directly:
+  `const outcome = await runOperation({ kind: 'save', title: '...', successMessage: '...' }, () => api.post(...).then(r => ({ ok: r.ok, ...r.error })))`
+  (`useGlobalOperation()` gives the same `run` plus `busy`). Options: `overlay`, `delayMs`, `longRunningMs`, `errorNotice`, `key`,
+  `changesData`, `ownsNotices` (an operation made of others gives the only notice) - see `operations/operationTypes.ts`.
+* The backend runs these operations synchronously (no background jobs today); a task that starts one must resolve only when the job
+  has really finished (poll or SignalR inside the task, reporting progress with `context.report`).
+
 ## Status per area
 
 | Area | State |
