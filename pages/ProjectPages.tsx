@@ -1,5 +1,4 @@
 import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
-import { ProjectSaveOverlay } from '../components/ProjectSaveOverlay';
 import { PortfolioCreateActions } from '../components/PortfolioCreateActions';
 import React, { useState, useContext, useEffect, useMemo, useCallback, MouseEvent, ReactElement, Fragment, useRef, ChangeEvent } from 'react';
 import { motion, AnimatePresence, animate } from 'framer-motion';
@@ -127,14 +126,12 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         setProjectData(prev => ({ ...prev, [field]: value }));
     }, []);
     const saveInProgress = useRef(false);
-    const [isSaving, setIsSaving] = useState(false);
 
     const handleSaveOrUpdateProject = async (e: MouseEvent<HTMLButtonElement>, action: 'save_draft' | 'send' | 'update') => {
         e.preventDefault();
         if (saveInProgress.current) return;
 
         saveInProgress.current = true;
-        setIsSaving(true);
         try {
             if (onCheckProject) {
                 const checked = await onCheckProject(projectData as Project);
@@ -164,7 +161,6 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             });
         } finally {
             saveInProgress.current = false;
-            setIsSaving(false);
         }
     };
     // --- Modal Handlers ---
@@ -767,7 +763,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             disabled: isDisabled,
             title: disabledTitle
         } as React.HTMLAttributes<HTMLButtonElement>, tab.name);
-    })), React.createElement("div", { className: "tab-content" }, renderActiveTabContent()), isSaving && React.createElement(ProjectSaveOverlay, { isPersian: language === 'fa' })));
+    })), React.createElement("div", { className: "tab-content" }, renderActiveTabContent())));
 };
 // --- ProjectPortfolioPage ---
 export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUnits, onDeleteProject, onDeleteAction }: {

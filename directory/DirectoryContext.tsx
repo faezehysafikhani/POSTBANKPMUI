@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { withOperations } from '../operations/OperationService';
+import { DIRECTORY_OPERATIONS } from '../operations/contextOperations';
 import type { Calendar, OwningUnitTreeNode, User, UserRole } from '../types';
 import { useAuth } from './AuthContext';
 import { calendars as calendarsApi, organization, roles as rolesApi, users as usersApi } from '../services/backend/directory';
@@ -176,7 +178,9 @@ export const DirectoryProvider = ({ children }: { children: React.ReactNode }) =
     deleteCalendar: id => run(() => calendarsApi.remove(id))
   }), [loading, error, users, calendars, units, unitIdByPath, unitPathById, tenantId, reload, run, applyRole]);
 
-  return <DirectoryContext.Provider value={value}>{children}</DirectoryContext.Provider>;
+  // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
+  const withProcessing = React.useMemo(() => withOperations(value, DIRECTORY_OPERATIONS), [value]);
+  return <DirectoryContext.Provider value={withProcessing}>{children}</DirectoryContext.Provider>;
 };
 
 export const useDirectory = () => React.useContext(DirectoryContext);

@@ -198,6 +198,8 @@ async function send<T>(method: string, url: string, body?: unknown, retry = true
   try {
     response = await fetch(apiUrl(url), { method, headers, signal: AbortSignal.timeout(isForm ? 120000 : 20000), body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body) });
   } catch (err: any) {
+    // The time limit ran out (the request may still have reached the server) - not the same as "could not connect".
+    if (err?.name === 'TimeoutError') return { ok: false, error: { status: 0, code: 'timeout', message: 'پاسخ سرور در زمان مقرر دریافت نشد.' } };
     return { ok: false, error: { status: 0, code: 'network', message: err?.message || 'The server could not be reached.' } };
   }
 

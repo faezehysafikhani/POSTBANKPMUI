@@ -1,0 +1,202 @@
+/*
+ * The processing screen and the notices. Every colour comes from the selected workspace theme (--pb-* tokens, set on
+ * html[data-pb-theme]); the system colours after them are only a last resort if no theme was applied. The font is the page's.
+ */
+
+/* ------------------------------------------------------------------ processing screen */
+/* The page behind does not scroll while the screen is up. */
+html:has(.gop-overlay[open]) { overflow: hidden; }
+.gop-overlay {
+  --gop-accent: var(--pb-accent, Highlight);
+  --gop-accent-2: var(--pb-hi, var(--gop-accent));
+  --gop-text: var(--pb-heading, CanvasText);
+  --gop-muted: var(--pb-muted, GrayText);
+  --gop-card: var(--pb-card-bg, Canvas);
+  --gop-line: var(--pb-line, color-mix(in srgb, CanvasText 15%, transparent));
+  --gop-shadow: var(--pb-shadow, color-mix(in srgb, CanvasText 20%, transparent));
+
+  position: fixed;
+  inset: 0;
+  inline-size: 100vw;
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  background: transparent;
+  color: var(--gop-text);
+  font: inherit;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.gop-overlay:not([open]) { display: none; }
+.gop-overlay::backdrop {
+  background: color-mix(in srgb, var(--pb-page-bg, Canvas) 72%, transparent);
+  backdrop-filter: blur(6px) saturate(1.1);
+  -webkit-backdrop-filter: blur(6px) saturate(1.1);
+  animation: gop-fade-in 180ms ease-out both;
+}
+.gop-overlay[open] .gop-card { animation: gop-rise-in 220ms cubic-bezier(.2, .8, .2, 1) both; }
+.gop-overlay.gop-leaving::backdrop { animation: gop-fade-out 200ms ease-in both; }
+.gop-overlay.gop-leaving .gop-card { animation: gop-sink-out 200ms ease-in both; }
+
+.gop-center { display: grid; place-items: center; outline: none; inline-size: 100%; }
+
+.gop-card {
+  inline-size: min(100%, 380px);
+  padding: 32px 28px 22px;
+  border-radius: 24px;
+  background: var(--gop-card);
+  border: 1px solid var(--gop-line);
+  box-shadow: 0 24px 60px -24px var(--gop-shadow), 0 2px 8px -4px var(--gop-shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.gop-mark { position: relative; inline-size: 112px; block-size: 112px; display: grid; place-items: center; margin-block-end: 6px; }
+.gop-ring { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; animation: gop-spin 1.4s linear infinite; }
+.gop-ring circle { fill: none; stroke-width: 5; }
+.gop-ring-track { stroke: color-mix(in srgb, var(--gop-accent) 14%, transparent); }
+.gop-ring-arc {
+  stroke: var(--gop-accent);
+  stroke-linecap: round;
+  stroke-dasharray: 26 74;
+  animation: gop-dash 1.4s ease-in-out infinite;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--gop-accent-2) 45%, transparent));
+}
+.gop-logo {
+  inline-size: 64px;
+  block-size: 64px;
+  object-fit: contain;
+  border-radius: 16px;
+  animation: gop-breathe 2.8s ease-in-out infinite;
+  user-select: none;
+}
+
+.gop-title { margin: 0; font-size: 1.05rem; font-weight: 700; line-height: 1.6; color: var(--gop-text); }
+.gop-description { margin: 0; font-size: .875rem; line-height: 1.8; color: var(--gop-muted); max-inline-size: 30ch; }
+.gop-more { margin: 2px 0 0; font-size: .78rem; color: var(--gop-muted); }
+.gop-system { margin-block-start: 8px; font-size: .72rem; color: var(--gop-muted); opacity: .8; }
+
+.gop-progress {
+  position: relative;
+  inline-size: 100%;
+  block-size: 8px;
+  margin-block-start: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gop-accent) 14%, transparent);
+  overflow: visible;
+}
+.gop-progress-bar {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--gop-accent-2), var(--gop-accent));
+  transition: inline-size 300ms ease;
+}
+.gop-progress-text { position: absolute; inset-block-start: 12px; inset-inline-end: 0; font-size: .75rem; color: var(--gop-muted); }
+
+@keyframes gop-spin { to { transform: rotate(360deg); } }
+@keyframes gop-dash {
+  0% { stroke-dasharray: 8 92; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 46 54; stroke-dashoffset: -20; }
+  100% { stroke-dasharray: 8 92; stroke-dashoffset: -100; }
+}
+@keyframes gop-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(.94); } }
+@keyframes gop-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gop-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes gop-rise-in { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes gop-sink-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px) scale(.98); } }
+
+/* ------------------------------------------------------------------ notices */
+.gop-toasts {
+  position: fixed;
+  inset: auto;
+  inset-block-start: 16px;
+  inset-inline-start: 50%;
+  translate: 50% 0; /* rtl: inline-start is the right edge */
+  z-index: 10050;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  inline-size: min(calc(100vw - 32px), 440px);
+  pointer-events: none;
+  font: inherit;
+}
+.gop-toasts:not(:popover-open):empty { display: none; }
+.gop-toast-list { display: flex; flex-direction: column; gap: 8px; }
+.gop-toast-list:not(:empty) + .gop-toast-list:not(:empty) { margin-block-start: 8px; }
+.gop-toast {
+  --gop-tone: var(--pb-accent, Highlight);
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--pb-card-bg, Canvas);
+  color: var(--pb-text, CanvasText);
+  border: 1px solid color-mix(in srgb, var(--gop-tone) 35%, transparent);
+  border-inline-start: 4px solid var(--gop-tone);
+  box-shadow: 0 14px 34px -18px var(--pb-shadow, color-mix(in srgb, CanvasText 25%, transparent));
+  font-size: .875rem;
+  line-height: 1.7;
+  animation: gop-toast-in 220ms cubic-bezier(.2, .8, .2, 1) both;
+}
+.gop-toast-ok { --gop-tone: var(--pb-accent, Highlight); }
+.gop-toast-error { --gop-tone: var(--pb-danger, #c62828); }
+.gop-toast-warn { --gop-tone: var(--pb-warning, #b7791f); }
+.gop-toast-info { --gop-tone: var(--pb-hi, var(--pb-accent, Highlight)); }
+.gop-toast-icon { color: var(--gop-tone); font-size: 22px; font-variation-settings: 'FILL' 1; }
+.gop-toast-text { overflow-wrap: anywhere; }
+.gop-toast-close {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--pb-muted, GrayText);
+  cursor: pointer;
+}
+.gop-toast-close:hover { background: color-mix(in srgb, var(--gop-tone) 10%, transparent); }
+.gop-toast-close:focus-visible { outline: 2px solid var(--gop-tone); outline-offset: 1px; }
+.gop-toast-close .material-symbols-outlined { font-size: 18px; }
+@keyframes gop-toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+/* ------------------------------------------------------------------ dark mode (the app's own switch, or the system's) */
+body.dark-theme .gop-overlay,
+body.dark-theme .gop-toast {
+  --pb-card-bg: color-mix(in srgb, var(--pb-accent2, CanvasText) 22%, #14181c);
+  --pb-heading: #eef3f0;
+  --pb-text: #e3e9e6;
+  --pb-muted: #a9b5b0;
+  --pb-line: color-mix(in srgb, var(--pb-hi, Highlight) 25%, transparent);
+  --pb-page-bg: #0c0f12;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-pb-theme]) .gop-overlay { color-scheme: dark; }
+}
+
+/* ------------------------------------------------------------------ small screens and reduced motion */
+@media (max-width: 480px) {
+  .gop-card { padding: 26px 18px 18px; border-radius: 20px; }
+  .gop-mark { inline-size: 96px; block-size: 96px; }
+  .gop-logo { inline-size: 54px; block-size: 54px; }
+  .gop-toasts { inset-block-start: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gop-ring { animation-duration: 3s; }
+  .gop-ring-arc, .gop-logo { animation: none; }
+  .gop-overlay[open] .gop-card, .gop-overlay.gop-leaving .gop-card, .gop-overlay::backdrop, .gop-toast { animation: none; }
+}

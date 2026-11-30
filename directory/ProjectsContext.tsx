@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { withOperations } from '../operations/OperationService';
+import { PROJECT_OPERATIONS } from '../operations/contextOperations';
 import type {
   ProgressUpdate, Project, ProjectDocument, ProjectRisk, ProjectStakeholder, RiskProbabilityImpactDefinitions, StakeholderStrategies, WorkStatus
 } from '../types';
@@ -599,7 +601,9 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     progressUpdates
   }), [loading, error, projects, reload, loadedOnce, ensureLoaded, load, tenantId, bodyOf, finish, registerOps, planningOps, contractOps, progressUpdates]);
 
-  return React.createElement(ProjectsContext.Provider, { value }, children);
+  // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
+  const withProcessing = React.useMemo(() => withOperations(value, PROJECT_OPERATIONS), [value]);
+  return React.createElement(ProjectsContext.Provider, { value: withProcessing }, children);
 };
 
 export const useProjects = () => React.useContext(ProjectsContext);

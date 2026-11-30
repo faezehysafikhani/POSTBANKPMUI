@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { withOperations } from '../operations/OperationService';
+import { STRATEGY_OPERATIONS } from '../operations/contextOperations';
 import type { AlignmentLevel, KnowledgeDocument, KnowledgeDocumentType, ProjectStrategyAlignment, Strategy } from '../types';
 import { useAuth } from './AuthContext';
 import { useProjects } from './ProjectsContext';
@@ -168,7 +170,9 @@ export const StrategyProvider = ({ children }: { children: React.ReactNode }) =>
     }
   }), [loading, ensureLoaded, strategies, alignments, alignmentPercentages, knowledgeDocuments, reload, tenantId, loadStrategies, loadScores, loadKnowledge]);
 
-  return React.createElement(StrategyContext.Provider, { value }, children);
+  // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
+  const withProcessing = React.useMemo(() => withOperations(value, STRATEGY_OPERATIONS), [value]);
+  return React.createElement(StrategyContext.Provider, { value: withProcessing }, children);
 };
 
 export const useStrategy = () => React.useContext(StrategyContext);

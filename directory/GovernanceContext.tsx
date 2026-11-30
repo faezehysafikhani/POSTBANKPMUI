@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { withOperations } from '../operations/OperationService';
+import { GOVERNANCE_OPERATIONS } from '../operations/contextOperations';
 import type {
   Delegation, DynamicWorkflowSettings, ProjectContractPermissions, ProjectInvoicePermissions, VisibilitySettings, WorkflowEntityType, WorkflowStage
 } from '../types';
@@ -43,6 +45,8 @@ interface GovernanceState {
   loading: boolean;
   /** Reads the approval chains, switches, project settings, hand-overs and inbox the first time a screen needs them (not on sign-in or refresh). */
   ensureLoaded: () => void;
+  /** True once the settings and the first read of the approvals inbox have arrived (after ensureLoaded). */
+  loaded: boolean;
   /** Approvals waiting for the signed-in user - their own and those of the people they stand in for - as the backend lists them. */
   inbox: BackendInstance[];
   /** True when the approval of this subject (the id of the risk, report, contract ...) is waiting for the signed-in user to decide. */
@@ -171,6 +175,8 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
   const [delegations, setDelegations] = React.useState<Delegation[]>([]);
   /** A screen asked for these settings (see ensureLoaded); until then nothing is read. */
   const [wanted, setWanted] = React.useState(false);
+  const [settingsLoaded, setSettingsLoaded] = React.useState(false);
+  const [inboxLoaded, setInboxLoaded] = React.useState(false);
   const ensureLoaded = React.useCallback(() => setWanted(true), []);
 
   const refreshInbox = React.useCallback(async () => {
@@ -210,15 +216,17 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
     if (!session) {
       setInbox([]); setGroups([]); setVisibility(ALL_ON); setAllowApprovedProgress(false); setProjectSettings(new Map()); setDelegations([]);
       setWanted(false);
+      setSettingsLoaded(false);
+      setInboxLoaded(false);
       return;
     }
     if (!wanted) return;
     setLoading(true);
-    void Promise.all([loadGroups(), loadSwitches(), loadProjectSettings(), loadDelegations()]).then(() => setLoading(false));
+    void Promise.all([loadGroups(), loadSwitches(), loadProjectSettings(), loadDelegations()]).then(() => { setLoading(false); setSettingsLoaded(true); });
   }, [session, wanted, loadGroups, loadSwitches, loadProjectSettings, loadDelegations]);
 
   // What is waiting for the user changes whenever a register, report or contract does (a decision, a new submission).
-  React.useEffect(() => { if (wanted) void refreshInbox(); }, [projects, refreshInbox, wanted]);
+  React.useEffect(() => { if (wanted) void refreshInbox().then(() => setInboxLoaded(true)); }, [projects, refreshInbox, wanted]);
 
   const inboxIds = React.useMemo(() => new Set(inbox.map(i => i.subjectId)), [inbox]);
 
@@ -232,6 +240,7 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
   const value = React.useMemo<GovernanceState>(() => ({
     loading,
     ensureLoaded,
+    loaded: settingsLoaded && inboxLoaded,
     inbox,
     waitingForMe: subjectId => !!subjectId && inboxIds.has(subjectId),
     refreshInbox,
@@ -334,9 +343,11 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
       await loadDelegations();
       return { ok: true, restoreToUserId: ended.value?.restoreToUserId };
     }
-  }), [loading, ensureLoaded, inbox, inboxIds, refreshInbox, workflow, configured, visibility, allowApprovedProgress, projectSettings, delegations, loadProjectSettings, loadDelegations]);
+  }), [loading, ensureLoaded, settingsLoaded, inboxLoaded, inbox, inboxIds, refreshInbox, workflow, configured, visibility, allowApprovedProgress, projectSettings, delegations, loadProjectSettings, loadDelegations]);
 
-  return React.createElement(GovernanceContext.Provider, { value }, children);
+  // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
+  const withProcessing = React.useMemo(() => withOperations(value, GOVERNANCE_OPERATIONS), [value]);
+  return React.createElement(GovernanceContext.Provider, { value: withProcessing }, children);
 };
 
 export const useGovernance = () => React.useContext(GovernanceContext);
