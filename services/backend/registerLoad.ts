@@ -23,13 +23,26 @@ export interface LoadedRegisters {
   error: string | null;
 }
 
+/** The parts of a project's registers a tab can ask for on its own, and what each puts on the project. */
+export type RegisterSection = 'risks' | 'stakeholders' | 'status' | 'delays' | 'documents';
+export const ALL_REGISTER_SECTIONS: RegisterSection[] = ['risks', 'stakeholders', 'status', 'delays', 'documents'];
+export const REGISTER_SECTION_KEYS: Record<RegisterSection, (keyof ProjectRegisters)[]> = {
+  risks: ['risks', 'riskDefinitions', 'riskMatrixColors'],
+  stakeholders: ['stakeholders', 'stakeholderStrategies'],
+  status: ['statusUpdates'],
+  delays: ['delayReasons'],
+  documents: ['documents']
+};
+
 const emptyRegisters = (): ProjectRegisters => ({ risks: [], stakeholders: [], statusUpdates: [], delayReasons: [], documents: [] });
 
 /**
  * Reads every register of the given projects with a handful of batch calls (one per register, plus the approval histories and
  * the two per-project settings). A register that fails to load leaves that part empty and is reported in `error`.
+ * `sections` limits the read to the registers a tab shows; the others are neither read nor put on the projects.
  */
-export async function loadRegisters(projectIds: string[], people: People): Promise<LoadedRegisters> {
+export async function loadRegisters(projectIds: string[], people: People, sections: RegisterSection[] = ALL_REGISTER_SECTIONS): Promise<LoadedRegisters> {
+  const want = (section: RegisterSection) => sections.includes(section);
   const byProject = new Map<string, ProjectRegisters>(projectIds.map(id => [id, emptyRegisters()]));
   const instanceByItem = new Map<string, string>();
   if (projectIds.length === 0) return { byProject, instanceByItem, error: null };
@@ -39,15 +52,16 @@ export async function loadRegisters(projectIds: string[], people: People): Promi
     if (!result.ok && !error) error = result.error?.message ?? 'Loading failed.';
   };
 
+  const nothing = { ok: true, value: undefined as undefined };
   const [riskList, stakeholderList, statusList, delayList, documentList, riskSettings, stakeholderSettings, responseReports] = await Promise.all([
-    risks.forProjects(projectIds),
-    stakeholders.forProjects(projectIds),
-    statusUpdates.forProjects(projectIds),
-    delayReasons.forProjects(projectIds),
-    documents.forProjects(projectIds),
-    risks.settings(projectIds),
-    stakeholders.settings(projectIds),
-    riskResponses.forProjects(projectIds)
+    want('risks') ? risks.forProjects(projectIds) : nothing,
+    want('stakeholders') ? stakeholders.forProjects(projectIds) : nothing,
+    want('status') ? statusUpdates.forProjects(projectIds) : nothing,
+    want('delays') ? delayReasons.forProjects(projectIds) : nothing,
+    want('documents') ? documents.forProjects(projectIds) : nothing,
+    want('risks') ? risks.settings(projectIds) : nothing,
+    want('stakeholders') ? stakeholders.settings(projectIds) : nothing,
+    want('risks') ? riskResponses.forProjects(projectIds) : nothing
   ]);
   [riskList, stakeholderList, statusList, delayList, documentList, riskSettings, stakeholderSettings, responseReports].forEach(note);
 

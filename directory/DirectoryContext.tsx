@@ -4,7 +4,7 @@ import { DIRECTORY_OPERATIONS } from '../operations/contextOperations';
 import type { Calendar, OwningUnitTreeNode, User, UserRole } from '../types';
 import { useAuth } from './AuthContext';
 import { calendars as calendarsApi, organization, roles as rolesApi, users as usersApi } from '../services/backend/directory';
-import type { BackendRole, BackendUnit } from '../services/backend/directory';
+import type { BackendUnit } from '../services/backend/directory';
 import { setRuntimeDirectory } from '../services/backend/runtimeDirectory';
 import { toCalendarBody, toUiCalendar, toUiUser, toUnitNodes, UI_ROLE_TO_BACKEND_ROLE } from '../services/backend/mappers';
 
@@ -71,20 +71,19 @@ export const DirectoryProvider = ({ children }: { children: React.ReactNode }) =
   const [users, setUsers] = React.useState<User[]>([]);
   const [calendars, setCalendars] = React.useState<Calendar[]>([]);
   const [units, setUnits] = React.useState<BackendUnit[]>([]);
-  const [roles, setRoles] = React.useState<BackendRole[]>([]);
 
   const reload = React.useCallback(async () => {
     if (!session) return;
     setLoading(true);
     // The units are the organization structure's (the same rows its chart edits); they are read here, never changed.
-    const [u, r, un, c] = await Promise.all([
-      usersApi.list(), rolesApi.list(), organization.units(), calendarsApi.list()
+    // The roles are not read here: only assigning a role needs them (applyRole reads them then), and the screens that list roles have their own call.
+    const [u, un, c] = await Promise.all([
+      usersApi.list(), organization.units(), calendarsApi.list()
     ]);
-    const firstError = [u, r, un, c].find(result => !result.ok);
+    const firstError = [u, un, c].find(result => !result.ok);
     setError(firstError ? firstError.error?.message ?? 'Loading failed.' : null);
 
     if (u.ok) setUsers((u.value ?? []).map(user => toUiUser(user)));
-    if (r.ok) setRoles(r.value ?? []);
     if (un.ok) setUnits(un.value ?? []);
     if (c.ok) setCalendars((c.value ?? []).map(toUiCalendar));
     setLoading(false);
@@ -96,7 +95,6 @@ export const DirectoryProvider = ({ children }: { children: React.ReactNode }) =
       setUsers([]);
       setCalendars([]);
       setUnits([]);
-      setRoles([]);
     }
   }, [session, reload]);
 
@@ -106,7 +104,6 @@ export const DirectoryProvider = ({ children }: { children: React.ReactNode }) =
 
   const unitIdByPath = React.useMemo(() => new Map(units.map(u => [u.path ?? u.name, u.id])), [units]);
   const unitPathById = React.useMemo(() => new Map(units.map(u => [u.id, u.path ?? u.name])), [units]);
-  const roleIdByName = React.useMemo(() => new Map(roles.map(r => [r.name, r.id])), [roles]);
 
   /** Runs a backend call, then refreshes. A failed call reports the backend's own message. */
   const run = React.useCallback(async (call: () => Promise<{ ok: boolean; error?: { message: string } }>): Promise<Outcome> => {
@@ -118,11 +115,13 @@ export const DirectoryProvider = ({ children }: { children: React.ReactNode }) =
 
   // A person's place (unit, post) is set only in the organization structure, never here.
   const applyRole = React.useCallback(async (userId: string, role: UserRole): Promise<Outcome> => {
-    const roleId = roleIdByName.get(UI_ROLE_TO_BACKEND_ROLE[role]);
+    const listed = await rolesApi.list();
+    if (!listed.ok) return fail(listed.error?.message);
+    const roleId = (listed.value ?? []).find(r => r.name === UI_ROLE_TO_BACKEND_ROLE[role])?.id;
     if (!roleId) return fail(`نقش «${UI_ROLE_TO_BACKEND_ROLE[role]}» در سرور تعریف نشده است.`);
     const assigned = await usersApi.setRoles(userId, [roleId]);
     return assigned.ok ? { ok: true } : fail(assigned.error?.message);
-  }, [roleIdByName]);
+  }, []);
 
   const value = React.useMemo<DirectoryState>(() => ({
     loading,

@@ -6,6 +6,7 @@ import { LocalizationContext } from '../context';
 import { User, Project, ProjectType, KanbanTask, Calendar, ProjectApprovalStatus, EnrichedProject, Strategy, AlignmentLevel, ProjectStrategyAlignment, KanbanStatus, UserRole, TranslationKey, ProgressUpdate, ActionItem, WorkStatus, ProjectActivity, ProjectRisk, ProjectStakeholder, ProjectStatusUpdate, ProjectDelayReason, ProjectDocument, PlannedProgressType, ScheduleSnapshot, WorkflowEntityType, ProjectApprovalRecord, ProjectContract, ProjectInvoice } from '../types';
 import { useAuth } from '../directory/AuthContext';
 import { useProjects } from '../directory/ProjectsContext';
+import type { ProjectSection } from '../directory/ProjectsContext';
 import { useActions } from '../directory/ActionsContext';
 import { useMenuCounts } from '../directory/MenuCountsContext';
 import { usePortfolioOverview } from '../directory/usePortfolioOverview';
@@ -44,6 +45,20 @@ export const CreateProjectPage = ({ onNavigate }: {
     } as React.HTMLAttributes<HTMLAnchorElement>, React.createElement("span", { className: "material-symbols-outlined" }, type.icon), React.createElement("span", null, type.name))))))));
 };
 // --- ProjectDetailsPage ---
+/** What each tab of a project reads when it opens (see ProjectsContext.ensureProjectSection). */
+const TAB_SECTIONS: Record<string, ProjectSection[]> = {
+    team: ['team'],
+    schedule: ['planning'],
+    sprints: ['planning'],
+    settings: ['planning'],
+    risks: ['risks'],
+    stakeholders: ['stakeholders'],
+    status: ['status', 'planning'],
+    delays: ['delays'],
+    docs: ['documents']
+    // contracts and invoices: read by the effect below that refreshes the contract figures when those tabs open
+};
+
 export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate, onSaveProject, onUpdateProject, onCheckProject, existingProject, calendars, setInfoModal, progressUpdates, onAddKanbanStatusUpdate, actions, owningUnits, projectStatuses, fromPage, initialTab, currentUser, onSaveAction, projects = [] }: {
     formActions?: React.ReactNode,
     projectType: ProjectType;
@@ -210,11 +225,22 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         liveProject?.progressFigures, liveProject?.scheduleInfo, liveProject?.risks, liveProject?.stakeholders, liveProject?.statusUpdates, liveProject?.delayReasons, liveProject?.documents,
         liveProject?.riskDefinitions, liveProject?.riskMatrixColors, liveProject?.stakeholderStrategies,
         liveProject?.contracts, liveProject?.invoices, liveProject?.contractsSummary]);
-    // The saved copies of the schedule are read when a waterfall project is opened.
+    // Each tab reads what it shows when it opens (and only then): the charter needs nothing beyond the project itself.
+    // Parts already read are not read again; the status tab needs the plan too (its reports carry the progress figures).
+    const actionsState = useActions();
     useEffect(() => {
-        if (existingProject?.id && existingProject.type === 'waterfall')
-            void registers.loadSnapshots(existingProject.id);
-    }, [existingProject?.id]);
+        const id = existingProject?.id;
+        if (!id)
+            return;
+        const sections: ProjectSection[] = TAB_SECTIONS[activeTab] ?? [];
+        sections.forEach(section => void registers.ensureProjectSection(id, section));
+        if (activeTab === 'actions')
+            actionsState.ensureLoaded();
+        // The saved copies of the schedule (baselines) belong to the schedule tab of a waterfall project.
+        if (activeTab === 'schedule' && existingProject.type === 'waterfall')
+            void registers.loadSnapshots(id);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [activeTab, existingProject?.id]);
     /** Runs a register change; a refusal is shown as the backend worded it. Returns whether it went through. */
     const runChange = async (change: (projectId: string) => Promise<{
         ok: boolean;

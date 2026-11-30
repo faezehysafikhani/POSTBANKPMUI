@@ -37,6 +37,8 @@ const PAGE_KEY = 'pms_current_page';
 /** Pages that read their own data (or need none): opening them does not read every project. */
 const PAGES_WITH_OWN_DATA = new Set(['main', 'portfolio', 'settings_profile', 'create_project', 'strategy_management', 'define_strategies', 'color_format', 'knowledge_management', 'edit_calendar']);
 /** The pages that wait for the full project and action data with the processing screen. */
+/** The project edit pages work on one project: they read the project list and, tab by tab, the parts of that one project (see ProjectDetailsPage). */
+const PROJECT_EDIT_PAGES = new Set(['create_waterfall_details', 'create_agile_details']);
 const FULL_DATA_PAGES = new Set(['approval_center', 'task_center', 'dashboard']);
 /** Of those, the ones that use the approval chains / switches, and the ones that use the strategies or the knowledge library. */
 const GOVERNANCE_PAGES = new Set(['settings_profile']);
@@ -139,6 +141,12 @@ const AppContent = () => {
     // Only screens that work on whole projects read the full project and action data; the others have calls of their own.
     useEffect(() => {
         if (!currentUser) return;
+        if (PROJECT_EDIT_PAGES.has(page)) {
+            projectsState.ensureSummaries();
+            governance.ensureLoaded();
+            strategyState.ensureLoaded();
+            return;
+        }
         if (!PAGES_WITH_OWN_DATA.has(page)) {
             projectsState.ensureLoaded();
             actionsState.ensureLoaded();
@@ -159,7 +167,7 @@ const AppContent = () => {
     // What a page was opened for, as objects: a context that carries only ids (a refresh, or the portfolio's buttons) is resolved
     // from the data once it has been read.
     const resolvedContext = useMemo(() => resolveContext(pageContext, projects, actions, calendars), [pageContext, projects, actions, calendars]);
-    const contextPending = isContextPending(pageContext, resolvedContext, projectsState.loaded, actionsState.loaded);
+    const contextPending = isContextPending(pageContext, resolvedContext, projectsState.loaded || projectsState.summariesLoaded, actionsState.loaded);
     // What the page was opened for no longer exists (deleted, or no longer visible): back to the portfolio rather than an empty form.
     useEffect(() => {
         if (!pageContext || typeof pageContext !== 'object' || contextPending) return;
