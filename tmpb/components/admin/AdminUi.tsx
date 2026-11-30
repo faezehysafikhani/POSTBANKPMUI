@@ -16,6 +16,8 @@ export interface TabItem<T extends string> {
   id: T;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
+  /** A red count beside the label (e.g. the errors on that tab); hidden when 0 or absent. */
+  badge?: number;
 }
 
 // Both tab bars use the product's own tab look (the `sp-tab` classes of pages/settings-profile.css), so every
@@ -39,7 +41,7 @@ function TabBar<T extends string>({ tabs, active, onChange, secondary }: { tabs:
   };
   const list = (
     <div className="sp-tab-list sp-fit" role="tablist" aria-orientation="horizontal">
-      {tabs.map(({ id, label, icon: Icon }, index) => {
+      {tabs.map(({ id, label, icon: Icon, badge }, index) => {
         const selected = id === active;
         return (
           <button
@@ -55,6 +57,7 @@ function TabBar<T extends string>({ tabs, active, onChange, secondary }: { tabs:
           >
             <Icon className="w-4 h-4" />
             <span>{label}</span>
+            {!!badge && <span className="sp-tab-badge" aria-label={`${toPersianDigits(badge)} خطا`}>{toPersianDigits(badge)}</span>}
           </button>
         );
       })}

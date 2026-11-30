@@ -121,3 +121,10 @@ html body .project-save-status strong { font-weight: 700; }
   .project-save-spinner { animation: none; }
 }
 html body .calendar-save-error { color: #992e35; background: #fff0f0; padding: 8px 12px; border-radius: 8px; }
+
+/* Tabs inside settings dialogs (drawn in #tmpb-portal-root, outside .app-container): the base six-column grid squeezed
+   each label until it spilled out. Lay them out as a wrapping row of whole labels, the active one clearly filled. */
+#tmpb-portal-root .sp-tab-list { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+#tmpb-portal-root .sp-tab { flex: 1 1 auto; min-width: max-content; white-space: nowrap; padding: 7px 12px; font-size: .8rem; }
+#tmpb-portal-root .sp-tab.is-active { background: var(--sp-accent, #10914f); color: #fff; }
+.sp-tab-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #e11d48; color: #fff !important; font-size: .7rem; font-weight: 700; line-height: 1; }
