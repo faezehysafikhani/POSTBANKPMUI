@@ -43,6 +43,17 @@ const ADMIN_ROLE_ID = '22222222-2222-2222-2222-222222222222';
 const findAdminRole = (roles: AdminRole[]) =>
   roles.find((r) => r.id === ADMIN_ROLE_ID) ?? roles.find((r) => r.name === 'Administrator') ?? roles.find((r) => r.name === 'مدیر سیستم') ?? null;
 
+type UserFormTab = 'basic' | 'credentials' | 'placement' | 'photo';
+
+/** The tab a server message belongs to, from what it talks about; otherwise the step that was being saved. */
+function tabOfServerError(message: string, stage: UserFormTab): UserFormTab {
+  if (/رمز|نام کاربری|کد ملی/.test(message)) return 'credentials';
+  if (/عکس|تصویر/.test(message)) return 'photo';
+  if (/سمت|شرکت|جایگاه|انتصاب|پست|معاونت|واحد|مدیر مستقیم|تاریخ (شروع|پایان)/.test(message)) return 'placement';
+  if (/نام|موبایل|تلفن|ایمیل|تولد|پدر|آدرس/.test(message)) return 'basic';
+  return stage;
+}
+
 function errorText(err: unknown, fallback: string): string {
   return userErrorMessage(err, fallback);
 }
@@ -261,7 +272,10 @@ const UserFormDialog: React.FC<{
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'basic' | 'credentials' | 'placement' | 'photo'>('basic');
+  const [activeTab, setActiveTab] = useState<UserFormTab>('basic');
+  // After the first «ذخیره», every tab's problems are counted on its tab; the server's answer is added to them.
+  const [attempted, setAttempted] = useState(false);
+  const [serverError, setServerError] = useState<{ tab: UserFormTab; message: string } | null>(null);
   const [placementDraft, setPlacementDraft] = useState<OrgPlacementDraft>(EMPTY_PLACEMENT_DRAFT);
   const [placementDirty, setPlacementDirty] = useState(false);
   const [placementActive, setPlacementActive] = useState(true);
@@ -313,12 +327,15 @@ const UserFormDialog: React.FC<{
     if (isNew || !showPlacementTab) return;
     let alive = true;
     getAssignment(user!.id).then((a) => {
-      if (!alive || !a) return;
+      if (!alive) return;
+      // The «سمت فعال است» box says what the chart says: ticked only while the person holds a place there.
+      setPlacementActive(!!a);
+      if (!a) return;
       setHadExistingAssignment(true);
       setPlacementDraft({
         companyId: a.companyId,
         unitId: a.unitId || '',
-        positionId: '',
+        positionId: a.positionId || '',
         managerUserId: a.explicitManagerUserId,
         managerName: a.explicitManagerUserId ? a.manager?.displayName || 'کاربر' : null,
       });
@@ -331,33 +348,53 @@ const UserFormDialog: React.FC<{
 
   const usernameChanged = isNew || form.username.trim() !== (user?.username || '');
 
-  const validate = (): string | null => {
-    if (!form.firstName.trim() || !form.lastName.trim()) return 'نام و نام خانوادگی را وارد کنید.';
-    if (!NATIONAL_CODE.test(form.username.trim())) return 'نام کاربری باید کد ملی ۱۰ رقمی باشد (فقط عدد).';
-    if (!form.phoneNumber.trim()) return 'شماره موبایل را وارد کنید.';
-    if (!/^(\+?[0-9]{8,15}|0?9[0-9]{9})$/.test(form.phoneNumber.replace(/[\s\-()]/g, ''))) return 'شماره موبایل معتبر نیست (مثال: 09121234567).';
-    if (form.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) return 'ایمیل معتبر نیست.';
-    if (isNew && (form.password || '').length < 10) return 'رمز عبور اولیه باید حداقل ۱۰ کاراکتر باشد.';
-    if (!isNew && form.password && form.password.length < 10) return 'رمز عبور جدید باید حداقل ۱۰ کاراکتر باشد.';
-    if (form.password !== passwordConfirm) return 'رمز عبور و تکرار آن یکسان نیستند.';
-    if (placementDirty && placementActive && (!placementDraft.companyId || !placementDraft.positionId)) return 'شرکت و سمت را انتخاب کنید.';
-    if (placementDirty && placementActive && !placementStart) return 'تاریخ شروع سمت را وارد کنید.';
-    if (placementStart && placementStart > new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Tehran'}).format(new Date())) return 'تاریخ شروع سمت جدید باید امروز یا قبل از امروز باشد.';
-    if (placementEnd && placementStart && placementEnd <= placementStart) return 'تاریخ پایان باید بعد از تاریخ شروع باشد.';
-    if (form.birthDate && form.birthDate > new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Tehran'}).format(new Date())) return 'تاریخ تولد نمی‌تواند در آینده باشد.';
-    return null;
+  const today = () => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Tehran'}).format(new Date());
+
+  /** Every problem of the form, each with the tab it is on. */
+  const validate = (): { tab: UserFormTab; message: string }[] => {
+    const problems: { tab: UserFormTab; message: string }[] = [];
+    const add = (tab: UserFormTab, message: string) => problems.push({ tab, message });
+    if (!form.firstName.trim() || !form.lastName.trim()) add('basic', 'نام و نام خانوادگی را وارد کنید.');
+    if (!form.phoneNumber.trim()) add('basic', 'شماره موبایل را وارد کنید.');
+    else if (!/^(\+?[0-9]{8,15}|0?9[0-9]{9})$/.test(form.phoneNumber.replace(/[\s\-()]/g, ''))) add('basic', 'شماره موبایل معتبر نیست (مثال: 09121234567).');
+    if (form.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) add('basic', 'ایمیل معتبر نیست.');
+    if (form.birthDate && form.birthDate > today()) add('basic', 'تاریخ تولد نمی‌تواند در آینده باشد.');
+    if (!NATIONAL_CODE.test(form.username.trim())) add('credentials', 'نام کاربری باید کد ملی ۱۰ رقمی باشد (فقط عدد).');
+    if (isNew && (form.password || '').length < 10) add('credentials', 'رمز عبور اولیه باید حداقل ۱۰ کاراکتر باشد.');
+    if (!isNew && form.password && form.password.length < 10) add('credentials', 'رمز عبور جدید باید حداقل ۱۰ کاراکتر باشد.');
+    if (form.password !== passwordConfirm) add('credentials', 'رمز عبور و تکرار آن یکسان نیستند.');
+    if (placementDirty && placementActive && (!placementDraft.companyId || !placementDraft.positionId)) add('placement', 'شرکت و سمت را انتخاب کنید.');
+    if (placementDirty && placementActive && !placementStart) add('placement', 'تاریخ شروع سمت را وارد کنید.');
+    if (placementStart && placementStart > today()) add('placement', 'تاریخ شروع سمت جدید باید امروز یا قبل از امروز باشد.');
+    if (placementEnd && placementStart && placementEnd <= placementStart) add('placement', 'تاریخ پایان باید بعد از تاریخ شروع باشد.');
+    return problems;
+  };
+
+  const problems = attempted ? validate() : [];
+  const allProblems = serverError ? [...problems, serverError] : problems;
+  const badgeOf = (tab: UserFormTab) => allProblems.filter((p) => p.tab === tab).length;
+  // The message shown is one problem of the open tab, so it always matches what the user sees.
+  const shownProblem = allProblems.find((p) => p.tab === activeTab);
+
+  /** Opens one of the tabs that has a problem (any of them, at random); its message shows there. */
+  const showProblems = (list: { tab: UserFormTab; message: string }[]) => {
+    const tabs = [...new Set(list.map((p) => p.tab))];
+    const tab = tabs[Math.floor(Math.random() * tabs.length)];
+    setActiveTab(tab);
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const problem = validate();
-    if (problem) {
-      setError(problem);
-      setActiveTab(/رمز|نام کاربری/.test(problem) ? 'credentials' : /سمت|شرکت|تاریخ پایان/.test(problem) ? 'placement' : 'basic');
+    setAttempted(true);
+    setServerError(null);
+    const found = validate();
+    if (found.length) {
+      showProblems(found);
       return;
     }
     setSaving(true);
     setError(null);
+    let stage: UserFormTab = 'basic';
     try {
       let savedUserId: string;
       let stored: AdminUser | null = persistedUser;
@@ -404,6 +441,7 @@ const UserFormDialog: React.FC<{
       // Clearing it back to «— بدون شرکت —» on a user who had a placement removes it instead of
       // silently leaving the old one in place.
       if (showPlacementTab && placementDirty) {
+        stage = 'placement';
         if (!placementActive) {
           if (hadExistingAssignment) await removeAssignment(savedUserId);
         } else if (placementDraft.companyId) {
@@ -422,7 +460,10 @@ const UserFormDialog: React.FC<{
 
       onSaved(isNew ? `کاربر «${form.firstName} ${form.lastName}» ایجاد شد.` : `مشخصات «${form.firstName} ${form.lastName}» ذخیره شد.`);
     } catch (err) {
-      setError(errorText(err, 'ذخیره کاربر انجام نشد.'));
+      const message = errorText(err, 'ذخیره کاربر انجام نشد.');
+      const failed = { tab: tabOfServerError(message, stage), message };
+      setServerError(failed);
+      showProblems([failed]);
     } finally {
       setSaving(false);
     }
@@ -445,17 +486,17 @@ const UserFormDialog: React.FC<{
       {(
         <PillTabs compact
           tabs={[
-            { id: 'basic', label: 'اطلاعات کاربر', icon: UserRound },
-            { id: 'credentials', label: 'اطلاعات ورود', icon: Lock },
-            { id: 'placement', label: 'سمت و پست سازمانی', icon: Building2 },
-            { id: 'photo', label: 'عکس پرسنلی', icon: ImagePlus },
+            { id: 'basic', label: 'اطلاعات کاربر', icon: UserRound, badge: badgeOf('basic') },
+            { id: 'credentials', label: 'اطلاعات ورود', icon: Lock, badge: badgeOf('credentials') },
+            { id: 'placement', label: 'سمت و پست سازمانی', icon: Building2, badge: badgeOf('placement') },
+            { id: 'photo', label: 'عکس پرسنلی', icon: ImagePlus, badge: badgeOf('photo') },
           ]}
           active={activeTab}
           onChange={setActiveTab}
         />
       )}
       <form id="user-form" onSubmit={submit} className="space-y-2.5 [&_input]:py-2 [&_select]:py-2 [&_textarea]:py-2 [&_label>span:first-child]:mb-1" noValidate>
-        {error && <Notice type="error">{error}</Notice>}
+        {(shownProblem?.message ?? error) && <Notice type="error">{shownProblem?.message ?? error}</Notice>}
         {activeTab === 'basic' && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/30 p-3">
@@ -548,8 +589,8 @@ const UserFormDialog: React.FC<{
               />
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="تاریخ شروع سمت جدید" required={placementDirty && placementActive}><JalaliDatePicker value={placementStart || undefined} onChange={v => {setPlacementStart(v || ''); setPlacementDirty(true);}} ariaLabel="تاریخ شروع سمت" /></Field>
-              <Field label="تاریخ پایان سمت" hint="خالی: بدون پایان؛ از ابتدای تاریخ پایان، سمت غیرفعال است."><JalaliDatePicker value={placementEnd || undefined} onChange={v => {setPlacementEnd(v || ''); setPlacementDirty(true);}} ariaLabel="تاریخ پایان سمت" /></Field>
+              <Field label="تاریخ شروع سمت جدید" required={placementDirty && placementActive}><JalaliDatePicker value={placementStart || undefined} onChange={v => {setPlacementStart(v || ''); setPlacementDirty(true);}} ariaLabel="تاریخ شروع سمت" allowYearSelection /></Field>
+              <Field label="تاریخ پایان سمت" hint="خالی: بدون پایان؛ از ابتدای تاریخ پایان، سمت غیرفعال است."><JalaliDatePicker value={placementEnd || undefined} onChange={v => {setPlacementEnd(v || ''); setPlacementDirty(true);}} ariaLabel="تاریخ پایان سمت" allowYearSelection futureYears={20} /></Field>
             </div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={placementActive} onChange={e => {setPlacementActive(e.target.checked); setPlacementDirty(true);}} />سمت فعال است</label>
             <p className="text-xs text-slate-500">غیرفعال‌کردن، انتصاب فعلی را پایان می‌دهد و سابقه حفظ می‌شود؛ برای سمت جدید، ردیف تازه ثبت می‌شود. حساب کاربری مستقل است.</p>
