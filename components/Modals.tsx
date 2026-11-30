@@ -1,3 +1,4 @@
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useState, useMemo, useEffect, useContext, useCallback, ChangeEvent, FormEvent, ReactElement, Fragment, useRef, MouseEvent } from 'react';
 import { useSprintChartData } from '../directory/useSprintChart';
 import { createPortal } from 'react-dom';
@@ -265,10 +266,10 @@ export const ActivityHistoryModal = ({ activityId, projectId, users, progressUpd
         const confirmedProgressElem = item.status === 'Approved' ? (React.createElement("span", { style: { color: '#16a34a', fontWeight: 600 } }, `${isFa ? toPersianDigits(item.approvedProgress ?? item.submittedProgress ?? 0) : (item.approvedProgress ?? item.submittedProgress ?? 0)}٪`)) : (item.status === 'Rejected' && item.isPartialRejection && item.approvedProgress !== undefined) ? (React.createElement("span", { style: { color: '#d97706', fontWeight: 700 } }, `${isFa ? toPersianDigits(item.approvedProgress) : item.approvedProgress}٪ (${isFa ? 'تاییدی' : 'Approved'})`)) : item.status === 'Rejected' ? (React.createElement("span", { style: { color: '#dc2626' } }, isFa ? 'رد کامل (-)' : 'Full Rejection (-)')) : (React.createElement("span", { style: { color: '#648b74' } }, isFa ? 'در انتظار تایید' : 'Pending Approval'));
         if (item.approvalHistory && item.approvalHistory.length > 0) {
             const sortedApprovalHistory = [...item.approvalHistory].sort((a, b) => (toSafeDate(b.date)?.getTime() || 0) - (toSafeDate(a.date)?.getTime() || 0));
-            return sortedApprovalHistory.map((rec, recIdx) => (React.createElement("tr", { key: `${item.id}-${recIdx}`, style: hasDiff ? { backgroundColor: '#fefce8' } : undefined }, React.createElement("td", null, rec.date !== '-' ? formatDateTime(rec.date, language) : formatDateTime(item.submissionDate, language)), React.createElement("td", null, submitterLabel), React.createElement("td", null, `${isFa ? toPersianDigits(item.submittedProgress ?? 0) : (item.submittedProgress ?? 0)}٪`), React.createElement("td", null, confirmedProgressElem), React.createElement("td", { style: { fontWeight: 500 } }, rec.stageTitle || (rec.action === 'Submitted' ? (isFa ? 'ارسال اولیه' : 'Submission') : (isFa ? 'بررسی مرحله' : 'Stage Review'))), React.createElement("td", { style: { fontWeight: 600, color: 'var(--text-color, #1e3b2a)' } }, rec.actor || (rec.action === 'Submitted' ? submitterLabel : '-')), React.createElement("td", null, getActionBadge(rec.action, item.isPartialRejection, item.approvedProgress)), React.createElement("td", { style: { fontSize: '0.85rem' } }, item.submissionComment || '-'), React.createElement("td", null, item.documentName ? (React.createElement("button", { className: "link-button", onClick: () => alert(`${t('viewFile')}: ${item.documentName}`) }, item.documentName)) : (t('noFileAttached'))), React.createElement("td", { style: { whiteSpace: 'pre-wrap', fontSize: '0.85rem' } }, rec.comment || item.reviewComment || '-'))));
+            return sortedApprovalHistory.map((rec, recIdx) => (React.createElement("tr", { key: `${item.id}-${recIdx}`, style: hasDiff ? { backgroundColor: '#fefce8' } : undefined }, React.createElement("td", null, rec.date !== '-' ? formatDateTime(rec.date, language) : formatDateTime(item.submissionDate, language)), React.createElement("td", null, submitterLabel), React.createElement("td", null, `${isFa ? toPersianDigits(item.submittedProgress ?? 0) : (item.submittedProgress ?? 0)}٪`), React.createElement("td", null, confirmedProgressElem), React.createElement("td", { style: { fontWeight: 500 } }, rec.stageTitle || (rec.action === 'Submitted' ? (isFa ? 'ارسال اولیه' : 'Submission') : (isFa ? 'بررسی مرحله' : 'Stage Review'))), React.createElement("td", { style: { fontWeight: 600, color: 'var(--text-color, #1e3b2a)' } }, rec.actor || (rec.action === 'Submitted' ? submitterLabel : '-')), React.createElement("td", null, getActionBadge(rec.action, item.isPartialRejection, item.approvedProgress)), React.createElement("td", { style: { fontSize: '0.85rem' } }, item.submissionComment || '-'), React.createElement("td", null, item.documentName ? (React.createElement("button", { className: "link-button", onClick: () => void appAlert(`${t('viewFile')}: ${item.documentName}`) }, item.documentName)) : (t('noFileAttached'))), React.createElement("td", { style: { whiteSpace: 'pre-wrap', fontSize: '0.85rem' } }, rec.comment || item.reviewComment || '-'))));
         }
         return [
-            React.createElement("tr", { key: item.id, style: hasDiff ? { backgroundColor: '#fefce8' } : undefined }, React.createElement("td", null, formatDateTime(item.reviewDate || item.submissionDate, language)), React.createElement("td", null, submitterLabel), React.createElement("td", null, `${isFa ? toPersianDigits(item.submittedProgress ?? 0) : (item.submittedProgress ?? 0)}٪`), React.createElement("td", null, confirmedProgressElem), React.createElement("td", null, item.status === 'Pending Approval' ? (isFa ? 'در انتظار تایید' : 'Pending Approval') : (isFa ? 'تایید نهایی' : 'Final Review')), React.createElement("td", { style: { fontWeight: 600 } }, item.status === 'Pending Approval' ? '-' : (isFa ? 'مدیر پروژه' : 'Project Manager')), React.createElement("td", null, getActionBadge(item.status, item.isPartialRejection, item.approvedProgress)), React.createElement("td", { style: { fontSize: '0.85rem' } }, item.submissionComment || '-'), React.createElement("td", null, item.documentName ? (React.createElement("button", { className: "link-button", onClick: () => alert(`${t('viewFile')}: ${item.documentName}`) }, item.documentName)) : (t('noFileAttached'))), React.createElement("td", { style: { whiteSpace: 'pre-wrap', fontSize: '0.85rem' } }, item.reviewComment || '-'))
+            React.createElement("tr", { key: item.id, style: hasDiff ? { backgroundColor: '#fefce8' } : undefined }, React.createElement("td", null, formatDateTime(item.reviewDate || item.submissionDate, language)), React.createElement("td", null, submitterLabel), React.createElement("td", null, `${isFa ? toPersianDigits(item.submittedProgress ?? 0) : (item.submittedProgress ?? 0)}٪`), React.createElement("td", null, confirmedProgressElem), React.createElement("td", null, item.status === 'Pending Approval' ? (isFa ? 'در انتظار تایید' : 'Pending Approval') : (isFa ? 'تایید نهایی' : 'Final Review')), React.createElement("td", { style: { fontWeight: 600 } }, item.status === 'Pending Approval' ? '-' : (isFa ? 'مدیر پروژه' : 'Project Manager')), React.createElement("td", null, getActionBadge(item.status, item.isPartialRejection, item.approvedProgress)), React.createElement("td", { style: { fontSize: '0.85rem' } }, item.submissionComment || '-'), React.createElement("td", null, item.documentName ? (React.createElement("button", { className: "link-button", onClick: () => void appAlert(`${t('viewFile')}: ${item.documentName}`) }, item.documentName)) : (t('noFileAttached'))), React.createElement("td", { style: { whiteSpace: 'pre-wrap', fontSize: '0.85rem' } }, item.reviewComment || '-'))
         ];
     })))))))));
 };
@@ -428,7 +429,7 @@ export const RiskModal = ({ isOpen, onClose, onSave, risk, users, isEditing }: {
             onSave(formData as (ProjectRisk | Omit<ProjectRisk, 'id'>));
         }
         else {
-            alert(t('fillRiskFields'));
+            void appAlert(t('fillRiskFields'));
         }
     };
     const probabilityOptions: ProjectRisk['probability'][] = ['Low', 'Medium', 'High'];
@@ -487,7 +488,7 @@ export const StakeholderModal = ({ isOpen, onClose, onSave, stakeholder, isEditi
             onSave(finalData as (ProjectStakeholder | Omit<ProjectStakeholder, 'id'>));
         }
         else {
-            alert(isFa ? 'لطفاً تمامی فیلدهای الزامی ذینفع را تکمیل کنید.' : 'Please fill all required stakeholder fields.');
+            void appAlert(isFa ? 'لطفاً تمامی فیلدهای الزامی ذینفع را تکمیل کنید.' : 'Please fill all required stakeholder fields.');
         }
     };
     const currentPower = formData.power || 'High';
@@ -522,15 +523,15 @@ export const ActionModal = ({ initialAction = {}, users = [], calendars = [], pr
     });
     const handleSubmit = () => {
         if (!actionData.title?.trim()) {
-            alert(isFa ? 'لطفاً عنوان اقدام را وارد کنید.' : 'Please enter the action title.');
+            void appAlert(isFa ? 'لطفاً عنوان اقدام را وارد کنید.' : 'Please enter the action title.');
             return;
         }
         if (!actionData.responsibleUserId) {
-            alert(isFa ? 'لطفاً مسئول اقدام را انتخاب کنید.' : 'Please select the responsible user.');
+            void appAlert(isFa ? 'لطفاً مسئول اقدام را انتخاب کنید.' : 'Please select the responsible user.');
             return;
         }
         if (!actionData.startDate || !actionData.endDate) {
-            alert(isFa ? 'لطفاً تاریخ شروع و پایان را مشخص کنید.' : 'Please specify start and end dates.');
+            void appAlert(isFa ? 'لطفاً تاریخ شروع و پایان را مشخص کنید.' : 'Please specify start and end dates.');
             return;
         }
         const finalItem: ActionItem = {
@@ -1608,8 +1609,8 @@ export const MyDelegationsModal = ({ isOpen, onClose, delegations, projects, act
         const delegatee = users.find(u => u.id === d.delegateeId);
         return React.createElement("tr", { key: d.id }, React.createElement("td", null, taskName), React.createElement("td", null, projectName), React.createElement("td", null, delegatee?.username || 'N/A'), React.createElement("td", null, formatDate(d.delegationDate, language)), React.createElement("td", { className: "action-cell" }, React.createElement("button", {
             className: "action-button",
-            onClick: () => {
-                if (window.confirm(t('confirmDeactivateDelegation'))) {
+            onClick: async () => {
+                if (await appConfirm(t('confirmDeactivateDelegation'))) {
                     onDeactivate(d.id);
                 }
             }

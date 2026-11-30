@@ -1,3 +1,4 @@
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useState, useEffect, useMemo, useContext, ChangeEvent, ReactElement, Fragment } from 'react';
 import { LocalizationContext, ThemeContext } from '../context';
 import {
@@ -167,12 +168,12 @@ export const ProjectSettingsTab = ({
 
     const handleSave = async () => {
         if (localWeightingType === 'combined' && totalWeightFactor !== 100) {
-            alert(t('weightFactorsMustSum100'));
+            void appAlert(t('weightFactorsMustSum100'));
             return;
         }
         const failed = async (work: Promise<{ ok: boolean; message?: string }>) => {
             const outcome = await work;
-            if (!outcome.ok) alert(outcome.message || (isFa ? 'ذخیره انجام نشد.' : 'The settings could not be saved.'));
+            if (!outcome.ok) void appAlert(outcome.message || (isFa ? 'ذخیره انجام نشد.' : 'The settings could not be saved.'));
             return !outcome.ok;
         };
         if (await failed(governance.saveProjectWorkflow(project.id, { custom: localTabWorkflows, settings: localCustomWorkflowSettings }))) return;
@@ -188,7 +189,7 @@ export const ProjectSettingsTab = ({
 
     const handleSaveSnapshotClick = () => {
         if (!snapshotName.trim()) {
-            alert(snapshotType === 'Progress Information' && isFa
+            void appAlert(snapshotType === 'Progress Information' && isFa
                 ? 'لطفاً یکی از تاریخ‌های نمودار S را انتخاب کنید.'
                 : t('snapshotNameRequired')
             );

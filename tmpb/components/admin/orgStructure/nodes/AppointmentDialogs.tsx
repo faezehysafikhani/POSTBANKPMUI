@@ -1,6 +1,7 @@
 // Appointments over time (phase 10): who holds a post from when until when. Appointing or replacing
 // (now, or from a later day - the present holder ends then), ending, and the history of a post's
 // holders and of a person's posts. The past is never changed: ending keeps the appointment as history.
+import { appAlert, appConfirm } from '../../../../utils/appDialog';
 import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AdminDialog, Field, Notice, PrimaryButton, SecondaryButton, StatusBadge } from '../../AdminUi';
@@ -59,7 +60,7 @@ export const CancelWaitingAppointment: React.FC<{
   const [error, setError] = useState<string | null>(null);
   if (!waiting) return null;
   const cancel = async () => {
-    if (!window.confirm(`انتصاب «${waiting.person.displayName}» که ${periodText(waiting)} شروع می‌شد لغو شود؟ مسئول فعلی سر جایش می‌ماند.`)) return;
+    if (!await appConfirm(`انتصاب «${waiting.person.displayName}» که ${periodText(waiting)} شروع می‌شد لغو شود؟ مسئول فعلی سر جایش می‌ماند.`)) return;
     setBusy(true);
     setError(null);
     try {

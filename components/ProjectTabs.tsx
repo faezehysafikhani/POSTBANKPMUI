@@ -1,3 +1,4 @@
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useState, useMemo, useEffect, useContext, useCallback, ChangeEvent, FormEvent, ReactElement, Fragment, useRef } from 'react';
 import { LocalizationContext, ThemeContext } from '../context';
 import { User, Project, ProjectRisk, ProjectStakeholder, getStakeholderStrategy, ProjectStatusUpdate, ProjectDelayReason, ProjectDocument, ProjectActivity, KanbanTask, ProgressUpdate, TranslationKey, KanbanStatus, ActionItem, WorkStatus, PlannedProgressType, ScheduleSnapshot, TaskPriority, WorkflowEntityType, RiskProbabilityImpactDefinitions, RiskLevelThresholdDefinition, DEFAULT_RISK_DEFINITIONS, StakeholderStrategies, DEFAULT_STAKEHOLDER_STRATEGIES, Calendar, ProjectApprovalRecord, ProjectContractPermissions, ProjectInvoicePermissions, ProjectContract, ProjectInvoice } from '../types';
@@ -279,8 +280,8 @@ export const RiskDefinitionsCard = ({ definitions, onSaveDefinitions, language, 
         setLocalDefs(definitions || DEFAULT_RISK_DEFINITIONS);
         setIsEditing(false);
     };
-    const handleResetDefaults = () => {
-        if (window.confirm(isFa ? 'آیا مایل به بازنشانی مقادیر به پیش‌فرض (بالای ۶۰٪، ۳۰-۶۰٪، کمتر از ۳۰٪) هستید؟' : 'Reset definitions to defaults?')) {
+    const handleResetDefaults = async () => {
+        if (await appConfirm(isFa ? 'آیا مایل به بازنشانی مقادیر به پیش‌فرض (بالای ۶۰٪، ۳۰-۶۰٪، کمتر از ۳۰٪) هستید؟' : 'Reset definitions to defaults?')) {
             setLocalDefs(DEFAULT_RISK_DEFINITIONS);
             onSaveDefinitions?.(DEFAULT_RISK_DEFINITIONS);
             setIsEditing(false);
@@ -662,8 +663,8 @@ export const StakeholderStrategiesCard = ({ strategies, onSaveStrategies, langua
         setLocalStrategies(strategies || DEFAULT_STAKEHOLDER_STRATEGIES);
         setIsEditing(false);
     };
-    const handleResetDefaults = () => {
-        if (window.confirm(isFa ? 'آیا مایل به بازنشانی استراتژی‌ها به مقادیر پیش‌فرض هستید؟' : 'Reset strategies to defaults?')) {
+    const handleResetDefaults = async () => {
+        if (await appConfirm(isFa ? 'آیا مایل به بازنشانی استراتژی‌ها به مقادیر پیش‌فرض هستید؟' : 'Reset strategies to defaults?')) {
             setLocalStrategies(DEFAULT_STAKEHOLDER_STRATEGIES);
             onSaveStrategies?.(DEFAULT_STAKEHOLDER_STRATEGIES);
             setIsEditing(false);
@@ -1283,7 +1284,7 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         message?: string;
     }) => {
         if (!outcome.ok)
-            window.alert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The change could not be made.'));
+            void appAlert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The change could not be made.'));
         return outcome.ok;
     };
     const commit = useCallback(async (id: string) => {
@@ -1324,7 +1325,7 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
             setExpandedRows(prev => ({ ...prev, [parentId]: true }));
     };
     const handleDeleteActivity = async (id: string) => {
-        if (!window.confirm(t('confirmActivityDelete')))
+        if (!await appConfirm(t('confirmActivityDelete')))
             return;
         report(await registers.deleteActivity(projectRef.current.id, id));
     };
@@ -1497,7 +1498,7 @@ export const ProjectKanbanTab = ({ project, users, progressUpdates, onAddKanbanS
         message?: string;
     }) => {
         if (!outcome.ok)
-            window.alert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The change could not be made.'));
+            void appAlert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The change could not be made.'));
         return outcome.ok;
     };
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -1526,7 +1527,7 @@ export const ProjectKanbanTab = ({ project, users, progressUpdates, onAddKanbanS
         setIsModalOpen(true);
     };
     const handleDeleteTask = async (taskId: string) => {
-        if (window.confirm(t('confirmTaskDelete'))) {
+        if (await appConfirm(t('confirmTaskDelete'))) {
             report(await registers.deleteKanbanTask(project.id, taskId));
         }
     };

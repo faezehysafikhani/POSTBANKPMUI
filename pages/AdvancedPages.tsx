@@ -1,5 +1,6 @@
 
 
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useContext, useState, useMemo, useEffect, useCallback, SetStateAction, Dispatch, FormEvent, ChangeEvent, MouseEvent, ReactElement, Fragment } from 'react';
 import { LocalizationContext, ThemeContext, ColorScheme } from '../context';
 import {
@@ -23,9 +24,9 @@ export const CalendarManagementPage = ({ calendars, onNavigate, onDelete }: {
     const backIcon = language === 'fa' ? 'arrow_forward' : 'arrow_back';
 
     const handleDelete = async (calendar: Calendar) => {
-        if (window.confirm(t('confirmCalendarDelete'))) {
+        if (await appConfirm(t('confirmCalendarDelete'))) {
             const outcome = await onDelete(calendar.id);
-            if (!outcome.ok) alert(outcome.message ?? t('error'));
+            if (!outcome.ok) void appAlert(outcome.message ?? t('error'));
         }
     };
 
@@ -520,8 +521,8 @@ export const DefineStrategiesPage = ({ strategies, onSaveStrategies, onNavigate,
         setLocalStrategies(prev => [...prev, newStrategy]);
     };
 
-    const handleDelete = (id: string) => {
-        if (!window.confirm(t('confirmStrategyDelete'))) return;
+    const handleDelete = async (id: string) => {
+        if (!await appConfirm(t('confirmStrategyDelete'))) return;
         const idsToDelete = new Set<string>([id]);
         const queue = [id];
         while (queue.length > 0) {
@@ -850,7 +851,7 @@ export const KnowledgeManagementPage = ({ onNavigate, knowledgeDocuments, onSave
     const handleSave = async (e: FormEvent) => {
         e.preventDefault();
         if (!file || !newDoc.description) {
-            alert(t('selectFileAndDesc'));
+            void appAlert(t('selectFileAndDesc'));
             return;
         }
         const outcome = await onSave(file, newDoc.description, newDoc.type);
@@ -864,8 +865,8 @@ export const KnowledgeManagementPage = ({ onNavigate, knowledgeDocuments, onSave
         }
     };
 
-    const handleDelete = (id: string) => {
-        if(window.confirm(t('confirmDocDelete'))) {
+    const handleDelete = async (id: string) => {
+        if(await appConfirm(t('confirmDocDelete'))) {
             onDelete(id);
         }
     };

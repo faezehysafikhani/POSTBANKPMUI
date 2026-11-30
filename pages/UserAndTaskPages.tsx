@@ -1,3 +1,4 @@
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useState, useContext, useEffect, useMemo, FormEvent, ChangeEvent, ReactElement, Fragment } from 'react';
 import { LocalizationContext } from '../context';
 import { User, Project, ProjectActivity, KanbanTask, ProgressUpdate, EnrichedTask, KanbanStatus, UserRole, TranslationKey, ProgressUpdateStatus, TaskPriority, EnrichedKanbanTask, ActionItem, WorkStatus, Delegation, ProjectApprovalRecord, WorkflowEntityType } from '../types';
@@ -460,7 +461,7 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     const handleSubmitClick = (task: EnrichedTask) => {
         const pending = progressUpdates.find(up => up.projectId === task.projectId && up.activityId === task.id && up.status === 'Pending Approval');
         if (pending) {
-            alert(t('updateAlreadyPending'));
+            void appAlert(t('updateAlreadyPending'));
             return;
         }
         setSubmissionModalTask(task);
@@ -474,7 +475,7 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     const handleAgileStatusChangeClick = (task: EnrichedKanbanTask) => {
         const pending = progressUpdates.find(up => up.projectId === task.projectId && up.taskId === task.id && up.status === 'Pending Approval');
         if (pending) {
-            alert(t('updateAlreadyPending'));
+            void appAlert(t('updateAlreadyPending'));
             return;
         }
         setStatusUpdateModalTask(task);
@@ -934,14 +935,14 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             return;
         const outcome = await registers.decide('riskResponse', projectId, reportId, approve, comment);
         if (!outcome.ok)
-            window.alert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The decision could not be recorded.'));
+            void appAlert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The decision could not be recorded.'));
     };
     const decideTabItem = async (projectId: string, tabId: string, itemId: string, approve: boolean, comment?: string) => {
         const kind = registerKindOfTab[tabId];
         if (kind) {
             const outcome = await registers.decide(kind, projectId, itemId, approve, comment);
             if (!outcome.ok)
-                window.alert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The decision could not be recorded.'));
+                void appAlert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The decision could not be recorded.'));
             return;
         }
         if (tabId === 'risk_verification') {
@@ -951,7 +952,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         if (tabId === 'contracts' || tabId === 'amendments' || tabId === 'invoices') {
             const outcome = await registers.decideContractItem(projectId, itemId, approve, comment);
             if (!outcome.ok)
-                window.alert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The decision could not be recorded.'));
+                void appAlert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The decision could not be recorded.'));
         }
     };
     // After a decision the inbox is read again, so the decided item leaves the list at once (no second click on it).

@@ -1,4 +1,5 @@
 
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useContext, useState, useEffect, useRef, FormEvent, MouseEvent, ReactElement, useMemo } from 'react';
 import { LocalizationContext, ThemeContext } from '../context';
 import { User, UserRole, TranslationKey, VisibilitySettings, DynamicWorkflowSettings } from '../types';
@@ -453,7 +454,7 @@ export const SettingsPage = ({
 
   const report = async (work: Promise<{ ok: boolean; message?: string }>) => {
     const outcome = await work;
-    if (!outcome.ok) window.alert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The change could not be saved.'));
+    if (!outcome.ok) void appAlert(outcome.message || (language === 'fa' ? 'انجام نشد.' : 'The change could not be saved.'));
     return outcome.ok;
   };
 
@@ -495,7 +496,7 @@ export const SettingsPage = ({
     } else if (feature === 'define-tables') {
         onNavigate('reference_tables');
     } else {
-        alert(t('featureNotImplemented', { feature: t(feature as TranslationKey) }));
+        void appAlert(t('featureNotImplemented', { feature: t(feature as TranslationKey) }));
     }
   };
 

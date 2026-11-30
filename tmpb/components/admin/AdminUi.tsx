@@ -219,9 +219,9 @@ export const Pagination: React.FC<{
   );
 };
 
-export const Field: React.FC<{ label: string; hint?: string; required?: boolean; children: React.ReactNode; className?: string }> = ({ label, hint, required, children, className = '' }) => (
+export const Field: React.FC<{ label: string; hint?: string; required?: boolean; invalid?: boolean; children: React.ReactNode; className?: string }> = ({ label, hint, required, invalid, children, className = '' }) => (
   <label className={`block ${className}`}>
-    <span className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+    <span className={`block text-xs font-bold mb-1.5 ${invalid ? 'text-rose-600' : 'text-slate-700 dark:text-slate-300'}`}>
       {label} {required && <span className="text-rose-500">*</span>}
     </span>
     {children}

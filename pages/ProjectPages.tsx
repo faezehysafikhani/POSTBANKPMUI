@@ -1,3 +1,4 @@
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import { ProjectSaveOverlay } from '../components/ProjectSaveOverlay';
 import { PortfolioCreateActions } from '../components/PortfolioCreateActions';
 import React, { useState, useContext, useEffect, useMemo, useCallback, MouseEvent, ReactElement, Fragment, useRef, ChangeEvent } from 'react';
@@ -247,8 +248,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         setEditingRisk(risk);
         setIsRiskModalOpen(true);
     };
-    const handleDeleteRisk = (riskId: string) => {
-        if (window.confirm(t('confirmRiskDelete')))
+    const handleDeleteRisk = async (riskId: string) => {
+        if (await appConfirm(t('confirmRiskDelete')))
             void runChange(projectId => registers.deleteRisk(projectId, riskId));
     };
     const handleApproveRisk = (riskId: string, comment?: string) => void decide('risk')(riskId, true, comment);
@@ -277,8 +278,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         setEditingStakeholder(stakeholder);
         setIsStakeholderModalOpen(true);
     };
-    const handleDeleteStakeholder = (stakeholderId: string) => {
-        if (window.confirm(fa ? 'آیا از حذف این ذینفع اطمینان دارید؟' : 'Are you sure you want to delete this stakeholder?')) {
+    const handleDeleteStakeholder = async (stakeholderId: string) => {
+        if (await appConfirm(fa ? 'آیا از حذف این ذینفع اطمینان دارید؟' : 'Are you sure you want to delete this stakeholder?')) {
             void runChange(projectId => registers.deleteStakeholder(projectId, stakeholderId));
         }
     };
@@ -313,8 +314,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         setEditingStatus(update);
         setIsStatusModalOpen(true);
     };
-    const handleDeleteStatus = (id: string) => {
-        if (window.confirm(t('confirmStatusDelete')))
+    const handleDeleteStatus = async (id: string) => {
+        if (await appConfirm(t('confirmStatusDelete')))
             void runChange(projectId => registers.deleteStatusUpdate(projectId, id));
     };
     const handleApproveStatus = (id: string, comment?: string) => void decide('status')(id, true, comment);
@@ -332,9 +333,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         setEditingDelay(reason);
         setIsDelayModalOpen(true);
     };
-    const handleDeleteDelay = (id: string) => {
+    const handleDeleteDelay = async (id: string) => {
         const confirmMsg = fa ? 'آیا از حذف این علت تاخیر اطمینان دارید؟' : 'Are you sure you want to delete this delay reason?';
-        if (window.confirm(confirmMsg))
+        if (await appConfirm(confirmMsg))
             void runChange(projectId => registers.deleteDelayReason(projectId, id));
     };
     const handleApproveDelay = (id: string, comment?: string) => void decide('delay')(id, true, comment);
@@ -349,10 +350,10 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             setIsDocModalOpen(false);
     };
     const handleEditDocument = (doc: ProjectDocument) => {
-        alert(t('editNotImplemented'));
+        void appAlert(t('editNotImplemented'));
     };
-    const handleDeleteDocument = (id: string) => {
-        if (window.confirm(t('confirmDocDelete')))
+    const handleDeleteDocument = async (id: string) => {
+        if (await appConfirm(t('confirmDocDelete')))
             void runChange(projectId => registers.deleteDocument(projectId, id));
     };
     const handleApproveDocument = (id: string, comment?: string) => void decide('document')(id, true, comment);
@@ -375,8 +376,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         }
         await runChange(projectId => registers.createSnapshot(projectId, name.trim(), type));
     };
-    const handleDeleteSnapshot = (id: string) => {
-        if (window.confirm(t('confirmSnapshotDelete')))
+    const handleDeleteSnapshot = async (id: string) => {
+        if (await appConfirm(t('confirmSnapshotDelete')))
             void runChange(projectId => registers.deleteSnapshot(projectId, id));
     };
     const projectTypeTranslations: Record<ProjectType, TranslationKey> = {
@@ -817,7 +818,7 @@ export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUni
         const confirmMsg = language === 'fa'
             ? `آیا از حذف پروژه "${project.name}" اطمینان دارید؟`
             : `Are you sure you want to delete project "${project.name}"?`;
-        if (window.confirm(confirmMsg)) {
+        if (await appConfirm(confirmMsg)) {
             await onDeleteProject(project.id);
             await afterDelete();
         }
@@ -828,7 +829,7 @@ export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUni
         const confirmMsg = language === 'fa'
             ? `آیا از حذف اقدام "${action.title}" اطمینان دارید؟`
             : `Are you sure you want to delete action "${action.title}"?`;
-        if (window.confirm(confirmMsg)) {
+        if (await appConfirm(confirmMsg)) {
             await onDeleteAction(action.id);
             await afterDelete();
         }
@@ -1123,8 +1124,8 @@ export const DeleteProjectsPage = ({ projects, onDeleteProject, onNavigate }: {
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     const backIcon = language === 'fa' ? 'arrow_forward' : 'arrow_back';
-    const handleDeleteClick = (projectId: string) => {
-        if (window.confirm(t('confirmProjectDelete'))) {
+    const handleDeleteClick = async (projectId: string) => {
+        if (await appConfirm(t('confirmProjectDelete'))) {
             onDeleteProject(projectId);
         }
     };

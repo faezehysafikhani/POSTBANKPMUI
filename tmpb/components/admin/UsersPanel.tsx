@@ -44,6 +44,8 @@ const findAdminRole = (roles: AdminRole[]) =>
   roles.find((r) => r.id === ADMIN_ROLE_ID) ?? roles.find((r) => r.name === 'Administrator') ?? roles.find((r) => r.name === 'مدیر سیستم') ?? null;
 
 type UserFormTab = 'basic' | 'credentials' | 'placement' | 'photo';
+type FormField = 'name' | 'phone' | 'email' | 'birth' | 'username' | 'password' | 'confirm' | 'placement' | 'start' | 'end';
+type FormProblem = { tab: UserFormTab; message: string; field?: FormField };
 
 /** The tab a server message belongs to, from what it talks about; otherwise the step that was being saved. */
 function tabOfServerError(message: string, stage: UserFormTab): UserFormTab {
@@ -265,6 +267,7 @@ const UserFormDialog: React.FC<{
   const [roleIds, setRoleIds] = useState<string[]>([]);
   // «مدیر سیستم»: the administrator role given to this one person, apart from positions and posts.
   const [adminRole, setAdminRole] = useState<AdminRole | null>(null);
+  const [rolesLoaded, setRolesLoaded] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [originalIsAdmin, setOriginalIsAdmin] = useState(false);
   const isSelf = !!user && user.id === currentUserId;
@@ -275,10 +278,10 @@ const UserFormDialog: React.FC<{
   const [activeTab, setActiveTab] = useState<UserFormTab>('basic');
   // After the first «ذخیره», every tab's problems are counted on its tab; the server's answer is added to them.
   const [attempted, setAttempted] = useState(false);
-  const [serverError, setServerError] = useState<{ tab: UserFormTab; message: string } | null>(null);
+  const [serverError, setServerError] = useState<FormProblem | null>(null);
   const [placementDraft, setPlacementDraft] = useState<OrgPlacementDraft>(EMPTY_PLACEMENT_DRAFT);
   const [placementDirty, setPlacementDirty] = useState(false);
-  const [placementActive, setPlacementActive] = useState(true);
+  const [placementActive, setPlacementActive] = useState(false);
   const [placementStart, setPlacementStart] = useState('');
   const [placementEnd, setPlacementEnd] = useState('');
   const [savedId, setSavedId] = useState(user?.id || '');
@@ -308,7 +311,7 @@ const UserFormDialog: React.FC<{
   const chosenTitle = titles.find((t) => t.id === titleId)?.title;
 
   useEffect(() => {
-    if (!(isNew && canAssignRoles) && !canAssignAdmin) return;
+    if (!(isNew && canAssignRoles) && !canAssignAdmin) { setRolesLoaded(true); return; }
     listRoles().then((list) => {
       setRoles(list);
       // «کاربر عادی» is every new user's role (the server gives it too); older setups: Member.
@@ -319,7 +322,7 @@ const UserFormDialog: React.FC<{
       const held = !!admin && !!user && user.roles.includes(admin.name);
       setIsAdmin(held);
       setOriginalIsAdmin(held);
-    }).catch(() => setRoles([]));
+    }).catch(() => setRoles([])).finally(() => setRolesLoaded(true));
   }, [isNew, canAssignRoles, canAssignAdmin, user]);
 
   // The user's current placement, to prefill the «جایگاه سازمانی» tab when editing.
@@ -351,22 +354,22 @@ const UserFormDialog: React.FC<{
   const today = () => new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Tehran'}).format(new Date());
 
   /** Every problem of the form, each with the tab it is on. */
-  const validate = (): { tab: UserFormTab; message: string }[] => {
-    const problems: { tab: UserFormTab; message: string }[] = [];
-    const add = (tab: UserFormTab, message: string) => problems.push({ tab, message });
-    if (!form.firstName.trim() || !form.lastName.trim()) add('basic', 'نام و نام خانوادگی را وارد کنید.');
-    if (!form.phoneNumber.trim()) add('basic', 'شماره موبایل را وارد کنید.');
-    else if (!/^(\+?[0-9]{8,15}|0?9[0-9]{9})$/.test(form.phoneNumber.replace(/[\s\-()]/g, ''))) add('basic', 'شماره موبایل معتبر نیست (مثال: 09121234567).');
-    if (form.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) add('basic', 'ایمیل معتبر نیست.');
-    if (form.birthDate && form.birthDate > today()) add('basic', 'تاریخ تولد نمی‌تواند در آینده باشد.');
-    if (!NATIONAL_CODE.test(form.username.trim())) add('credentials', 'نام کاربری باید کد ملی ۱۰ رقمی باشد (فقط عدد).');
-    if (isNew && (form.password || '').length < 10) add('credentials', 'رمز عبور اولیه باید حداقل ۱۰ کاراکتر باشد.');
-    if (!isNew && form.password && form.password.length < 10) add('credentials', 'رمز عبور جدید باید حداقل ۱۰ کاراکتر باشد.');
-    if (form.password !== passwordConfirm) add('credentials', 'رمز عبور و تکرار آن یکسان نیستند.');
-    if (placementDirty && placementActive && (!placementDraft.companyId || !placementDraft.positionId)) add('placement', 'شرکت و سمت را انتخاب کنید.');
-    if (placementDirty && placementActive && !placementStart) add('placement', 'تاریخ شروع سمت را وارد کنید.');
-    if (placementStart && placementStart > today()) add('placement', 'تاریخ شروع سمت جدید باید امروز یا قبل از امروز باشد.');
-    if (placementEnd && placementStart && placementEnd <= placementStart) add('placement', 'تاریخ پایان باید بعد از تاریخ شروع باشد.');
+  const validate = (): FormProblem[] => {
+    const problems: FormProblem[] = [];
+    const add = (tab: UserFormTab, message: string, field?: FormField) => problems.push({ tab, message, field });
+    if (!form.firstName.trim() || !form.lastName.trim()) add('basic', 'نام و نام خانوادگی را وارد کنید.', 'name');
+    if (!form.phoneNumber.trim()) add('basic', 'شماره موبایل را وارد کنید.', 'phone');
+    else if (!/^(\+?[0-9]{8,15}|0?9[0-9]{9})$/.test(form.phoneNumber.replace(/[\s\-()]/g, ''))) add('basic', 'شماره موبایل معتبر نیست (مثال: 09121234567).', 'phone');
+    if (form.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) add('basic', 'ایمیل معتبر نیست.', 'email');
+    if (form.birthDate && form.birthDate > today()) add('basic', 'تاریخ تولد نمی‌تواند در آینده باشد.', 'birth');
+    if (!NATIONAL_CODE.test(form.username.trim())) add('credentials', 'نام کاربری باید کد ملی ۱۰ رقمی باشد (فقط عدد).', 'username');
+    if (isNew && (form.password || '').length < 10) add('credentials', 'رمز عبور اولیه باید حداقل ۱۰ کاراکتر باشد.', 'password');
+    if (!isNew && form.password && form.password.length < 10) add('credentials', 'رمز عبور جدید باید حداقل ۱۰ کاراکتر باشد.', 'password');
+    if (form.password !== passwordConfirm) add('credentials', 'رمز عبور و تکرار آن یکسان نیستند.', 'confirm');
+    if (placementDirty && placementActive && (!placementDraft.companyId || !placementDraft.positionId)) add('placement', 'شرکت و سمت را انتخاب کنید.', 'placement');
+    if (placementDirty && placementActive && !placementStart) add('placement', 'تاریخ شروع سمت را وارد کنید.', 'start');
+    if (placementStart && placementStart > today()) add('placement', 'تاریخ شروع سمت جدید باید امروز یا قبل از امروز باشد.', 'start');
+    if (placementEnd && placementStart && placementEnd <= placementStart) add('placement', 'تاریخ پایان باید بعد از تاریخ شروع باشد.', 'end');
     return problems;
   };
 
@@ -374,13 +377,14 @@ const UserFormDialog: React.FC<{
   const allProblems = serverError ? [...problems, serverError] : problems;
   const badgeOf = (tab: UserFormTab) => allProblems.filter((p) => p.tab === tab).length;
   // The message shown is one problem of the open tab, so it always matches what the user sees.
-  const shownProblem = allProblems.find((p) => p.tab === activeTab);
+  const tabProblems = allProblems.filter((p) => p.tab === activeTab);
+  const bad = (field: FormField) => allProblems.some((p) => p.field === field);
+  const badClass = (field: FormField) => (bad(field) ? ' !border-rose-400 !ring-2 !ring-rose-300/50' : '');
 
-  /** Opens one of the tabs that has a problem (any of them, at random); its message shows there. */
-  const showProblems = (list: { tab: UserFormTab; message: string }[]) => {
-    const tabs = [...new Set(list.map((p) => p.tab))];
-    const tab = tabs[Math.floor(Math.random() * tabs.length)];
-    setActiveTab(tab);
+  /** Opens the first tab (in tab order) that has a problem; all its messages show there, its fields are marked. */
+  const showProblems = (list: FormProblem[]) => {
+    const order: UserFormTab[] = ['basic', 'credentials', 'placement', 'photo'];
+    setActiveTab(order.find((t) => list.some((p) => p.tab === t)) ?? 'basic');
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -461,7 +465,7 @@ const UserFormDialog: React.FC<{
       onSaved(isNew ? `کاربر «${form.firstName} ${form.lastName}» ایجاد شد.` : `مشخصات «${form.firstName} ${form.lastName}» ذخیره شد.`);
     } catch (err) {
       const message = errorText(err, 'ذخیره کاربر انجام نشد.');
-      const failed = { tab: tabOfServerError(message, stage), message };
+      const failed: FormProblem = { tab: tabOfServerError(message, stage), message };
       setServerError(failed);
       showProblems([failed]);
     } finally {
@@ -496,7 +500,9 @@ const UserFormDialog: React.FC<{
         />
       )}
       <form id="user-form" onSubmit={submit} className="space-y-2.5 [&_input]:py-2 [&_select]:py-2 [&_textarea]:py-2 [&_label>span:first-child]:mb-1" noValidate>
-        {(shownProblem?.message ?? error) && <Notice type="error">{shownProblem?.message ?? error}</Notice>}
+        {tabProblems.length > 0
+          ? <Notice type="error">{tabProblems.length === 1 ? tabProblems[0].message : <ul className="list-disc pr-4 space-y-0.5">{tabProblems.map((p) => <li key={p.message}>{p.message}</li>)}</ul>}</Notice>
+          : error && <Notice type="error">{error}</Notice>}
         {activeTab === 'basic' && (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/30 p-3">
@@ -511,18 +517,19 @@ const UserFormDialog: React.FC<{
                   </select>
                 </Field>
               )}
-              <Field label="نام" required><input className={inputClass} value={form.firstName} onChange={set('firstName')} maxLength={80} autoFocus /></Field>
-              <Field label="نام خانوادگی" required><input className={inputClass} value={form.lastName} onChange={set('lastName')} maxLength={80} /></Field>
-              <Field label="شماره موبایل" required>
-                <input className={`${inputClass} dir-ltr text-right font-mono`} value={form.phoneNumber} onChange={set('phoneNumber')} inputMode="tel" placeholder="09121234567" autoComplete="off" />
+              <Field label="نام" required invalid={bad('name')}><input className={inputClass + badClass('name')} value={form.firstName} onChange={set('firstName')} maxLength={80} autoFocus /></Field>
+              <Field label="نام خانوادگی" required invalid={bad('name')}><input className={inputClass + badClass('name')} value={form.lastName} onChange={set('lastName')} maxLength={80} /></Field>
+              <Field label="شماره موبایل" required invalid={bad('phone')}>
+                <input className={`${inputClass} dir-ltr text-right font-mono${badClass('phone')}`} value={form.phoneNumber} onChange={set('phoneNumber')} inputMode="tel" placeholder="09121234567" autoComplete="off" />
               </Field>
               <Field label="نام پدر"><input className={inputClass} value={form.fatherName || ''} onChange={set('fatherName')} maxLength={80} /></Field>
-              <Field label="تاریخ تولد"><JalaliDatePicker value={form.birthDate || undefined} onChange={(birthDate) => setForm(f => ({...f, birthDate: birthDate || ''}))} ariaLabel="تاریخ تولد" allowYearSelection /></Field>
-              <Field label="ایمیل" hint="اختیاری" className="sm:col-span-3">
-                <input className={`${inputClass} dir-ltr text-right`} type="email" value={form.email} onChange={set('email')} autoComplete="off" />
+              <Field label="تاریخ تولد" invalid={bad('birth')}><JalaliDatePicker value={form.birthDate || undefined} onChange={(birthDate) => setForm(f => ({...f, birthDate: birthDate || ''}))} ariaLabel="تاریخ تولد" allowYearSelection /></Field>
+              <Field label="ایمیل" hint="اختیاری" className="sm:col-span-3" invalid={bad('email')}>
+                <input className={`${inputClass} dir-ltr text-right${badClass('email')}`} type="email" value={form.email} onChange={set('email')} autoComplete="off" />
               </Field>
               <Field label="آدرس" className="sm:col-span-3"><textarea className={inputClass} rows={2} value={form.address || ''} maxLength={1000} onChange={e => setForm(f => ({...f, address: e.target.value}))} /></Field>
             </div>
+            {!rolesLoaded && (canAssignAdmin || (isNew && canAssignRoles)) && <div aria-hidden className="h-[68px] rounded-2xl bg-slate-100 dark:bg-slate-800/50 animate-pulse" />}
             {canAssignAdmin && adminRole && (
               <label className={`flex items-start gap-2.5 rounded-2xl border p-3 ${isSelf ? 'opacity-60' : 'cursor-pointer'} ${isAdmin ? 'border-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 dark:border-indigo-700' : 'border-slate-200 dark:border-slate-700'}`}>
                 <input type="checkbox" className="mt-0.5" checked={isAdmin} disabled={isSelf || saving} onChange={(e) => setIsAdmin(e.target.checked)} />
@@ -549,14 +556,14 @@ const UserFormDialog: React.FC<{
             )}
           </>
         )}
-        {activeTab === 'credentials' && (<><div className="rounded-2xl border border-slate-200 dark:border-slate-700 p-3">              <Field label="نام کاربری (کد ملی)" required hint="نام کاربری باید کد ملی ۱۰ رقمی باشد.">
-                <input className={`${inputClass} dir-ltr text-right font-mono`} value={form.username} onChange={set('username')} inputMode="numeric" maxLength={usernameChanged ? 10 : 64} autoComplete="off" />
+        {activeTab === 'credentials' && (<><div className="rounded-2xl border border-slate-200 dark:border-slate-700 p-3">              <Field label="نام کاربری (کد ملی)" required invalid={bad('username')} hint="نام کاربری باید کد ملی ۱۰ رقمی باشد.">
+                <input className={`${inputClass} dir-ltr text-right font-mono${badClass('username')}`} value={form.username} onChange={set('username')} inputMode="numeric" maxLength={usernameChanged ? 10 : 64} autoComplete="off" />
               </Field>
 </div>            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border border-violet-100 dark:border-violet-900 bg-violet-50/40 dark:bg-violet-950/20 p-3">
-              <Field label={isNew ? 'رمز عبور اولیه' : 'رمز عبور جدید'} required={isNew} hint={isNew ? 'حداقل ۱۰ کاراکتر و ترکیبی از حروف، عدد و نماد.' : 'خالی بگذارید تا رمز فعلی بماند.'}>
-                <input className={`${inputClass} dir-ltr text-right`} type="password" value={form.password} onChange={set('password')} autoComplete="new-password" minLength={form.password || isNew ? 10 : undefined} />
+              <Field label={isNew ? 'رمز عبور اولیه' : 'رمز عبور جدید'} required={isNew} invalid={bad('password')} hint={isNew ? 'حداقل ۱۰ کاراکتر و ترکیبی از حروف، عدد و نماد.' : 'خالی بگذارید تا رمز فعلی بماند.'}>
+                <input className={`${inputClass} dir-ltr text-right${badClass('password')}`} type="password" value={form.password} onChange={set('password')} autoComplete="new-password" minLength={form.password || isNew ? 10 : undefined} />
               </Field>
-              <Field label="تکرار رمز عبور" required={isNew} hint={passwordConfirm && form.password !== passwordConfirm ? 'رمزها یکسان نیستند.' : undefined}>
+              <Field label="تکرار رمز عبور" required={isNew} invalid={bad('confirm')} hint={passwordConfirm && form.password !== passwordConfirm ? 'رمزها یکسان نیستند.' : undefined}>
                 <input className={`${inputClass} dir-ltr text-right ${passwordConfirm && form.password !== passwordConfirm ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-400/40' : ''}`} type="password" value={passwordConfirm} onChange={(e) => setPasswordConfirm(e.target.value)} autoComplete="new-password" aria-invalid={!!passwordConfirm && form.password !== passwordConfirm} />
               </Field>
             </div>
@@ -581,18 +588,18 @@ const UserFormDialog: React.FC<{
               برای ثبت سمت جدید، شرکت، واحد و سمت را انتخاب کنید. سمت قبلی پایان می‌یابد و در جدول سوابق باقی می‌ماند.
             </p>
             {placementData.loading ? <LoadingRow /> : placementData.error ? <Notice type="error">{placementData.error}</Notice> : (
-              <OrgPlacementFields
+              <div className={bad('placement') ? 'rounded-2xl ring-2 ring-rose-300/60 border border-rose-400 p-2' : undefined}><OrgPlacementFields
                 draft={placementDraft}
                 onChange={next => {setPlacementDraft(next); setPlacementDirty(true); setPlacementActive(true);}}
                 data={placementData.data!}
                 excludeManagerIds={user ? [user.id] : []}
-              />
+              /></div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="تاریخ شروع سمت جدید" required={placementDirty && placementActive}><JalaliDatePicker value={placementStart || undefined} onChange={v => {setPlacementStart(v || ''); setPlacementDirty(true);}} ariaLabel="تاریخ شروع سمت" allowYearSelection /></Field>
-              <Field label="تاریخ پایان سمت" hint="خالی: بدون پایان؛ از ابتدای تاریخ پایان، سمت غیرفعال است."><JalaliDatePicker value={placementEnd || undefined} onChange={v => {setPlacementEnd(v || ''); setPlacementDirty(true);}} ariaLabel="تاریخ پایان سمت" allowYearSelection futureYears={20} /></Field>
+              <Field label="تاریخ شروع سمت جدید" required={placementDirty && placementActive} invalid={bad('start')}><JalaliDatePicker value={placementStart || undefined} onChange={v => {setPlacementStart(v || ''); setPlacementDirty(true);}} ariaLabel="تاریخ شروع سمت" allowYearSelection /></Field>
+              <Field label="تاریخ پایان سمت" invalid={bad('end')} hint="خالی: بدون پایان؛ از ابتدای تاریخ پایان، سمت غیرفعال است."><JalaliDatePicker value={placementEnd || undefined} onChange={v => {setPlacementEnd(v || ''); setPlacementDirty(true);}} ariaLabel="تاریخ پایان سمت" allowYearSelection futureYears={20} /></Field>
             </div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={placementActive} onChange={e => {setPlacementActive(e.target.checked); setPlacementDirty(true);}} />سمت فعال است</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={placementActive && !!placementDraft.positionId} onChange={e => {setPlacementActive(e.target.checked); setPlacementDirty(true);}} />سمت فعال است</label>
             <p className="text-xs text-slate-500">غیرفعال‌کردن، انتصاب فعلی را پایان می‌دهد و سابقه حفظ می‌شود؛ برای سمت جدید، ردیف تازه ثبت می‌شود. حساب کاربری مستقل است.</p>
             {/* The person's posts over time (appointments; an older server has none: the list says so). */}
             {savedId && <UserAppointmentsPanel userId={savedId} onChanged={() => setHadExistingAssignment(true)} />}

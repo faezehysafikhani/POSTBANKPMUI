@@ -1,3 +1,4 @@
+import { appAlert, appConfirm } from '../../tmpb/utils/appDialog';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActionItem, Project, User, WorkStatus } from '../../types';
 import { ShamsiDatePicker } from '../ShamsiDatePicker';
@@ -411,7 +412,7 @@ export function ProjectActionReport({ projects, actions, users, owningUnits = []
       if (kind === 'print') await printReport(content.current, meta);
       else await pdfReport(content.current, meta, `projects-actions-report-${jalaliStamp()}.pdf`);
     } catch (err) {
-      window.alert('ساخت خروجی انجام نشد. دوباره تلاش کنید.');
+      void appAlert('ساخت خروجی انجام نشد. دوباره تلاش کنید.');
       console.error(err);
     } finally { setBusy(''); }
   }
@@ -451,7 +452,7 @@ export function ProjectActionReport({ projects, actions, users, owningUnits = []
         {naming ? <span className="par-name-view"><input autoFocus value={viewName} placeholder="نام گزارش" onChange={e => setViewName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') saveView(); if (e.key === 'Escape') setNaming(false); }} aria-label="نام گزارش" />
           <button type="button" className="save-btn" onClick={saveView} disabled={!viewName.trim()}>ذخیره</button><button type="button" className="cancel-btn" onClick={() => setNaming(false)}>انصراف</button></span>
           : <button type="button" className="cancel-btn" onClick={() => setNaming(true)}><span className="material-symbols-outlined" aria-hidden="true">bookmark_add</span>ذخیره این نما</button>}
-        {views.length > 0 && !naming && <button type="button" className="action-icon" title="حذف گزارش‌های ذخیره‌شده" aria-label="حذف گزارش‌های ذخیره‌شده" onClick={() => { if (window.confirm('همه گزارش‌های ذخیره‌شده حذف شوند؟')) setViews([]); }}><span className="material-symbols-outlined" aria-hidden="true">bookmark_remove</span></button>}
+        {views.length > 0 && !naming && <button type="button" className="action-icon" title="حذف گزارش‌های ذخیره‌شده" aria-label="حذف گزارش‌های ذخیره‌شده" onClick={async () => { if (await appConfirm('همه گزارش‌های ذخیره‌شده حذف شوند؟')) setViews([]); }}><span className="material-symbols-outlined" aria-hidden="true">bookmark_remove</span></button>}
       </div>
       <p className="par-count-line">{fa(rows.length)} از {fa(allRows.length)} مورد</p>
       <div className="par-output no-print">

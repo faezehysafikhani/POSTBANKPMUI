@@ -1,3 +1,4 @@
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useState, useContext, FormEvent, ChangeEvent, ReactElement } from 'react';
 import { LocalizationContext } from '../context';
 import { ThemeContext } from '../context';
@@ -108,7 +109,7 @@ export const ContractModal = ({
     const handleSaveAmendment = (e: React.MouseEvent) => {
         e.preventDefault();
         if (!amendmentStartDate || !amendmentEndDate || amendmentAmount === '') {
-            alert(isFa ? 'لطفاً تاریخ شروع، پایان و مبلغ الحاقیه را وارد نمایید.' : 'Please fill all required amendment fields.');
+            void appAlert(isFa ? 'لطفاً تاریخ شروع، پایان و مبلغ الحاقیه را وارد نمایید.' : 'Please fill all required amendment fields.');
             return;
         }
 
@@ -141,8 +142,8 @@ export const ContractModal = ({
         setEditingAmendmentId(null);
     };
 
-    const handleDeleteAmendment = (id: string) => {
-        if (window.confirm(isFa ? 'آیا از حذف این الحاقیه اطمینان دارید؟' : 'Are you sure you want to delete this amendment?')) {
+    const handleDeleteAmendment = async (id: string) => {
+        if (await appConfirm(isFa ? 'آیا از حذف این الحاقیه اطمینان دارید؟' : 'Are you sure you want to delete this amendment?')) {
             setAmendments(prev => prev.filter(a => a.id !== id));
         }
     };
@@ -154,7 +155,7 @@ export const ContractModal = ({
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
         if (!contractNumber.trim() || !title.trim() || !startDate || !endDate || amount === '') {
-            alert(isFa ? 'لطفاً تمامی فیلدهای الزامی قرارداد را تکمیل نمایید.' : 'Please fill all required contract fields.');
+            void appAlert(isFa ? 'لطفاً تمامی فیلدهای الزامی قرارداد را تکمیل نمایید.' : 'Please fill all required contract fields.');
             return;
         }
 
@@ -582,7 +583,7 @@ export const InvoiceModal = ({
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
         if (!invoiceNumber.trim() || !title.trim() || !startDate || !endDate || amount === '') {
-            alert(isFa ? 'لطفاً تمامی فیلدهای الزامی صورتحساب را پر کنید.' : 'Please fill all required invoice fields.');
+            void appAlert(isFa ? 'لطفاً تمامی فیلدهای الزامی صورتحساب را پر کنید.' : 'Please fill all required invoice fields.');
             return;
         }
 
@@ -822,8 +823,8 @@ export const ProjectContractsTab = ({
         }
     };
 
-    const handleDelete = (id: string) => {
-        if (window.confirm(isFa ? 'آیا از حذف این قرارداد و تمامی الحاقیه‌های آن اطمینان دارید؟' : 'Are you sure you want to delete this contract and its amendments?')) {
+    const handleDelete = async (id: string) => {
+        if (await appConfirm(isFa ? 'آیا از حذف این قرارداد و تمامی الحاقیه‌های آن اطمینان دارید؟' : 'Are you sure you want to delete this contract and its amendments?')) {
             onDeleteContract(id);
         }
     };
@@ -1192,8 +1193,8 @@ export const ProjectInvoicesTab = ({
         }
     };
 
-    const handleDelete = (inv: ProjectInvoice) => {
-        if (window.confirm(isFa ? 'آیا از حذف این صورتحساب اطمینان دارید؟' : 'Are you sure you want to delete this invoice?')) {
+    const handleDelete = async (inv: ProjectInvoice) => {
+        if (await appConfirm(isFa ? 'آیا از حذف این صورتحساب اطمینان دارید؟' : 'Are you sure you want to delete this invoice?')) {
             onDeleteInvoice(inv);
         }
     };

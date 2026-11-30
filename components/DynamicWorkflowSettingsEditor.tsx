@@ -1,3 +1,4 @@
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useState, useContext, useEffect } from 'react';
 import { User, WorkflowEntityType, WorkflowStage, DynamicWorkflowSettings } from '../types';
 import { orgChart } from '../services/backend/directory';
@@ -205,7 +206,7 @@ export const DynamicWorkflowSettingsEditor: React.FC<DynamicWorkflowSettingsEdit
 
   const handleRemoveStage = (stageIndex: number) => {
     if (currentStages.length <= 1) {
-      alert(isFa ? 'حداقل یک مرحله تایید باید تعریف شده باشد.' : 'At least one approval stage is required.');
+      void appAlert(isFa ? 'حداقل یک مرحله تایید باید تعریف شده باشد.' : 'At least one approval stage is required.');
       return;
     }
     const updatedStages = currentStages.filter((_, idx) => idx !== stageIndex).map((stg, idx) => ({

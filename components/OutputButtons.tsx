@@ -1,3 +1,4 @@
+import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useState } from 'react';
 import { pdfReport, printReport } from './reports/reportOutput';
 
@@ -22,7 +23,7 @@ export function OutputButtons({ target, title, kind, fileBase, compact = false }
     try {
       if (what === 'print') await printReport(el, meta);
       else await pdfReport(el, meta, `${fileBase}-${stamp()}.pdf`);
-    } catch (err) { console.error(err); window.alert('ساخت خروجی انجام نشد. دوباره تلاش کنید.'); }
+    } catch (err) { console.error(err); void appAlert('ساخت خروجی انجام نشد. دوباره تلاش کنید.'); }
     finally { setBusy(''); }
   }
   return <div className={`pb-output-buttons no-print${compact ? ' compact' : ''}`} role="group" aria-label="خروجی">
