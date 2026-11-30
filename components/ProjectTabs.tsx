@@ -1391,7 +1391,7 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
                             const engVal = val.replace(/[۰-۹]/g, d => String(['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'].indexOf(d)));
                             const parsed = parseInt(engVal.replace(/[^0-9]/g, '')) || 0;
                             if (parsed > 100 || parsed < 0)
-                                    void appAlert(language === 'fa' ? 'مقدار باید بین ۰ تا ۱۰۰ باشد؛ به نزدیک‌ترین حد مجاز ({ثبت شد.' : 'The value must be between 0 and 100; the nearest allowed value was used.');
+                                    void appAlert(language === 'fa' ? 'مقدار باید بین ۰ تا ۱۰۰ باشد؛ به نزدیک‌ترین حد مجاز ثبت شد.' : 'The value must be between 0 and 100; the nearest allowed value was used.');
                                 handleUpdate(task.id, 'weight', Math.min(100, Math.max(0, parsed)));
                         },
                         className: "weight-input",
@@ -1419,7 +1419,7 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
                                 const engVal = val.replace(/[۰-۹]/g, d => String(['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'].indexOf(d)));
                                 const parsed = parseInt(engVal.replace(/[^0-9]/g, '')) || 0;
                                 if (parsed > 100 || parsed < 0)
-                                    void appAlert(language === 'fa' ? 'مقدار باید بین ۰ تا ۱۰۰ باشد؛ به نزدیک‌ترین حد مجاز ({ثبت شد.' : 'The value must be between 0 and 100; the nearest allowed value was used.');
+                                    void appAlert(language === 'fa' ? 'مقدار باید بین ۰ تا ۱۰۰ باشد؛ به نزدیک‌ترین حد مجاز ثبت شد.' : 'The value must be between 0 and 100; the nearest allowed value was used.');
                                 handleUpdate(task.id, 'actualProgress', Math.min(100, Math.max(0, parsed)));
                             },
                             className: "short-input",
