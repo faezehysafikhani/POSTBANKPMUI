@@ -11,6 +11,7 @@ import { StrategyProvider, useStrategy } from './directory/StrategyContext';
 import { GovernanceProvider, useGovernance } from './directory/GovernanceContext';
 import { MenuCountsProvider, useMenuCounts } from './directory/MenuCountsContext';
 import { GlobalOperationProvider } from './operations/GlobalOperationProvider';
+import { usePageDataOperation } from './operations/usePageDataOperation';
 import { notifySuccess, runOperation } from './operations/OperationService';
 import { projectErrorText } from './services/backend/errors';
 import type { ProjectOutcome } from './directory/ProjectsContext';
@@ -35,6 +36,8 @@ import { SessionLimitModal, SessionWatcher } from './components/SessionComponent
 const PAGE_KEY = 'pms_current_page';
 /** Pages that read their own data (or need none): opening them does not read every project. */
 const PAGES_WITH_OWN_DATA = new Set(['main', 'portfolio', 'settings_profile', 'create_project', 'strategy_management', 'define_strategies', 'color_format', 'knowledge_management', 'edit_calendar']);
+/** The pages that wait for the full project and action data with the processing screen. */
+const FULL_DATA_PAGES = new Set(['approval_center', 'task_center', 'dashboard']);
 /** Of those, the ones that use the approval chains / switches, and the ones that use the strategies or the knowledge library. */
 const GOVERNANCE_PAGES = new Set(['settings_profile']);
 const STRATEGY_PAGES = new Set(['strategy_management', 'define_strategies', 'knowledge_management']);
@@ -148,6 +151,11 @@ const AppContent = () => {
         if (STRATEGY_PAGES.has(page)) strategyState.ensureLoaded();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [page, !!currentUser]);
+    // The pages that read the full project and action data show the processing screen («در حال دریافت اطلاعات...») until it is all here.
+    const pageNeedsFullData = !!currentUser && FULL_DATA_PAGES.has(page);
+    const dataFailed = projectsState.error ?? actionsState.error;
+    const dataReady = projectsState.loaded && actionsState.loaded && (page !== 'approval_center' || governance.loaded);
+    usePageDataOperation(`page.${page}`, pageNeedsFullData && !dataReady && !dataFailed, dataFailed);
     // What a page was opened for, as objects: a context that carries only ids (a refresh, or the portfolio's buttons) is resolved
     // from the data once it has been read.
     const resolvedContext = useMemo(() => resolveContext(pageContext, projects, actions, calendars), [pageContext, projects, actions, calendars]);
