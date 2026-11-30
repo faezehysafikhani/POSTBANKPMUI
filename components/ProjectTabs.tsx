@@ -1320,7 +1320,8 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         dirty.current.set(id, entry);
     };
     const handleAddActivity = async (parentId: string | null) => {
-        const outcome = await registers.addActivity(projectRef.current.id, parentId, t('newActivity'));
+        const count = localRef.current.filter(x => (x.parentId ?? null) === parentId).length;
+        const outcome = await registers.addActivity(projectRef.current.id, parentId, `${t('newActivity')} ${language === 'fa' ? toPersianDigits(count + 1) : count + 1}`);
         if (report(outcome) && parentId)
             setExpandedRows(prev => ({ ...prev, [parentId]: true }));
     };
@@ -1389,7 +1390,9 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
                             const val = e.target.value;
                             const engVal = val.replace(/[۰-۹]/g, d => String(['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'].indexOf(d)));
                             const parsed = parseInt(engVal.replace(/[^0-9]/g, '')) || 0;
-                            handleUpdate(task.id, 'weight', Math.min(100, Math.max(0, parsed)));
+                            if (parsed > 100 || parsed < 0)
+                                    void appAlert(language === 'fa' ? 'مقدار باید بین ۰ تا ۱۰۰ باشد؛ به نزدیک‌ترین حد مجاز ({ثبت شد.' : 'The value must be between 0 and 100; the nearest allowed value was used.');
+                                handleUpdate(task.id, 'weight', Math.min(100, Math.max(0, parsed)));
                         },
                         className: "weight-input",
                         style: { width: '50px', textAlign: 'center' },
@@ -1415,6 +1418,8 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
                                 const val = e.target.value;
                                 const engVal = val.replace(/[۰-۹]/g, d => String(['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'].indexOf(d)));
                                 const parsed = parseInt(engVal.replace(/[^0-9]/g, '')) || 0;
+                                if (parsed > 100 || parsed < 0)
+                                    void appAlert(language === 'fa' ? 'مقدار باید بین ۰ تا ۱۰۰ باشد؛ به نزدیک‌ترین حد مجاز ({ثبت شد.' : 'The value must be between 0 and 100; the nearest allowed value was used.');
                                 handleUpdate(task.id, 'actualProgress', Math.min(100, Math.max(0, parsed)));
                             },
                             className: "short-input",
