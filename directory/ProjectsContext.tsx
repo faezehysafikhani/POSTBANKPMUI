@@ -192,13 +192,21 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   progressUpdatesRef.current = progressUpdates;
   const people = React.useMemo(() => buildPeople(directory.users), [directory.users]);
 
-  const load = React.useCallback(async (): Promise<Project[] | null> => {
+  /** Bumped by every full read; an answer that a newer read (or a sign-out / another user) has overtaken is dropped, never shown. */
+  const loadSeq = React.useRef(0);
+  const identity = `${session?.user.id ?? ''}|${tenantId ?? ''}`;
+  const identityRef = React.useRef(identity);
+  identityRef.current = identity;
+
+  /**
+   * PROJECT LIST STATE: the projects the user may see, their teams and where their own approval stands. This is all a list
+   * needs; the registers, plans and contracts of the projects are a separate read (readDetails), made when they are wanted.
+   */
+  const readProjectList = React.useCallback(async () => {
     if (!session) return null;
-    setLoading(true);
     const visible = await projectsApi.visible();
     if (!visible.ok) {
       setError(visible.error?.message ?? 'Loading failed.');
-      setLoading(false);
       return null;
     }
 
@@ -229,43 +237,114 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
         list = list.map(p => byId.get(p.id) ?? p);
       }
     }
+    return { list, membersByProject, projectFlow };
+  }, [session]);
 
-    const registers = await loadRegisters(list.map(p => p.id), people);
-    const planning = await loadPlanning(list.map(p => ({ id: p.id, type: p.type === 1 ? 'agile' as const : 'waterfall' as const })), people);
-    const contracts = await loadContracts(list.map(p => p.id), people);
-    instanceByItem.current = new Map([
-      ...registers.instanceByItem, ...planning.instanceByItem, ...contracts.instanceByItem,
-      ...[...projectFlow.values()].map(i => [i.subjectId, i.id] as const)
+  /** The registers, plans and contracts of the given projects (each is a batch read, shared and cached by the api layer). */
+  const readDetails = React.useCallback(async (list: { id: string; type: number }[]) => {
+    const [registers, planning, contracts] = await Promise.all([
+      loadRegisters(list.map(p => p.id), people),
+      loadPlanning(list.map(p => ({ id: p.id, type: p.type === 1 ? 'agile' as const : 'waterfall' as const })), people),
+      loadContracts(list.map(p => p.id), people)
     ]);
-    setProgressUpdates(planning.progressUpdates);
-    if (registers.error) setError(registers.error);
-    else if (planning.error) setError(planning.error);
-    else if (contracts.error) setError(contracts.error);
+    return { registers, planning, contracts };
+  }, [people]);
 
-    const mapped = list.map(p => {
-      const project = toUiProject(
-        p, directory.unitPathById, membersByProject.get(p.id) ?? [],
-        withLocalOnly(registers.byProject.get(p.id) as ProjectRegisters), planning.byProject.get(p.id), contracts.byProject.get(p.id));
-      const flow = projectFlow.get(p.id);
-      if (!flow) return project;
-      const approval = approvalOf(p.approvalStatus, flow, people);
-      const lastDecision = [...flow.decisions].sort((a, b) => a.decidedAtUtc.localeCompare(b.decidedAtUtc)).pop();
-      return {
-        ...project,
-        approvalHistory: approval.approvalHistory,
-        currentApprovalStageIndex: approval.currentStageIndex,
-        currentApproverId: approval.currentApproverId,
-        approvalComment: lastDecision?.comment ?? undefined,
-        // The submission date shown in the approval history: when this approval started.
-        submissionDate: project.submissionDate || flow.createdAtUtc || undefined
-      };
-    });
+  type ProjectList = NonNullable<Awaited<ReturnType<typeof readProjectList>>>;
+  type Details = Awaited<ReturnType<typeof readDetails>>;
+
+  /** A project as the screens hold it: its own fields, team, approval state, and (when read) its registers, plan and contracts. */
+  const buildProject = React.useCallback((p: ProjectList['list'][number], listed: ProjectList, details?: Details): Project => {
+    const project = toUiProject(
+      p, directory.unitPathById, listed.membersByProject.get(p.id) ?? [],
+      details ? withLocalOnly(details.registers.byProject.get(p.id) as ProjectRegisters) : undefined,
+      details?.planning.byProject.get(p.id), details?.contracts.byProject.get(p.id));
+    const flow = listed.projectFlow.get(p.id);
+    if (!flow) return project;
+    const approval = approvalOf(p.approvalStatus, flow, people);
+    const lastDecision = [...flow.decisions].sort((a, b) => a.decidedAtUtc.localeCompare(b.decidedAtUtc)).pop();
+    return {
+      ...project,
+      approvalHistory: approval.approvalHistory,
+      currentApprovalStageIndex: approval.currentStageIndex,
+      currentApproverId: approval.currentApproverId,
+      approvalComment: lastDecision?.comment ?? undefined,
+      // The submission date shown in the approval history: when this approval started.
+      submissionDate: project.submissionDate || flow.createdAtUtc || undefined
+    };
+  }, [directory.unitPathById, people]);
+
+  /** Full read: the list and the details of every visible project. For the screens that work on all projects at once. */
+  const load = React.useCallback(async (): Promise<Project[] | null> => {
+    if (!session) return null;
+    const mine = ++loadSeq.current;
+    const who = identityRef.current;
+    const overtaken = () => mine !== loadSeq.current || who !== identityRef.current;
+    setLoading(true);
+    const listed = await readProjectList();
+    if (overtaken()) return null;
+    if (!listed) {
+      setLoading(false);
+      return null;
+    }
+    const details = await readDetails(listed.list);
+    if (overtaken()) return null;
+    instanceByItem.current = new Map([
+      ...details.registers.instanceByItem, ...details.planning.instanceByItem, ...details.contracts.instanceByItem,
+      ...[...listed.projectFlow.values()].map(i => [i.subjectId, i.id] as const)
+    ]);
+    setProgressUpdates(details.planning.progressUpdates);
+    if (details.registers.error) setError(details.registers.error);
+    else if (details.planning.error) setError(details.planning.error);
+    else if (details.contracts.error) setError(details.contracts.error);
+
+    const mapped = listed.list.map(p => buildProject(p, listed, details));
     setProjects(mapped);
     loaded.current = true;
     setLoadedOnce(true);
     setLoading(false);
     return mapped;
-  }, [session, directory.unitPathById, people]);
+  }, [session, readProjectList, readDetails, buildProject]);
+
+  /** The parts of a project that come from its registers, plan and contracts: a list refresh leaves them exactly as they are. */
+  const DETAIL_KEYS = [
+    'risks', 'stakeholders', 'statusUpdates', 'delayReasons', 'documents', 'riskDefinitions', 'riskMatrixColors', 'stakeholderStrategies',
+    'schedule', 'kanbanTasks', 'scheduleSnapshots', 'progressFigures', 'scheduleInfo', 'sprintCount', 'weightingType', 'plannedProgressType',
+    'timeWeightFactor', 'costWeightFactor', 'complexityWeightFactor', 'contracts', 'invoices', 'contractsSummary'
+  ] as const;
+
+  /**
+   * After a change to a project's own data (charter, team, status, approval, deletion): reads the list again and keeps every project's
+   * registers, plan and contracts as they were - nothing of those is read again. Only a project not held yet gets its details read.
+   * Before the first full read there is nothing to keep, so this is that read.
+   */
+  const refreshProjectList = React.useCallback(async (): Promise<Project[] | null> => {
+    if (!loaded.current) return load();
+    const who = identityRef.current;
+    const mine = ++loadSeq.current;
+    const listed = await readProjectList();
+    if (mine !== loadSeq.current || who !== identityRef.current || !listed) return null;
+    const held = new Map(projectsRef.current.map(p => [p.id, p]));
+    const fresh = listed.list.filter(p => !held.has(p.id));
+    const details = fresh.length ? await readDetails(fresh) : undefined;
+    if (mine !== loadSeq.current || who !== identityRef.current) return null;
+    if (details) {
+      details.registers.instanceByItem.forEach((v, k) => instanceByItem.current.set(k, v));
+      details.planning.instanceByItem.forEach((v, k) => instanceByItem.current.set(k, v));
+      details.contracts.instanceByItem.forEach((v, k) => instanceByItem.current.set(k, v));
+      setProgressUpdates(prev => [...prev, ...details.planning.progressUpdates]);
+    }
+    listed.projectFlow.forEach(i => instanceByItem.current.set(i.subjectId, i.id));
+    const mapped = listed.list.map(p => {
+      const old = held.get(p.id);
+      if (!old) return buildProject(p, listed, details);
+      const next = buildProject(p, listed);
+      const kept = Object.fromEntries(DETAIL_KEYS.map(key => [key, old[key]]));
+      return { ...next, ...kept } as Project;
+    });
+    setProjects(mapped);
+    return mapped;
+  }, [load, readProjectList, readDetails, buildProject]);
 
   const reload = React.useCallback(async () => {
     await load();
@@ -277,6 +356,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   // account name, projects to units by path).
   React.useEffect(() => {
     if (!session) {
+      loadSeq.current++; // a read still on its way must not bring the previous user's projects back
       loaded.current = false;
       setProjects([]);
       setWanted(false);
@@ -301,7 +381,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     if (tenantId) {
       const team = await projectTeam.set(tenantId, id, (project.teamMemberIds ?? []).map(String));
       if (!team.ok) {
-        await load();
+        await refreshProjectList();
         return fail(team.error?.message, team.error?.code);
       }
     }
@@ -310,14 +390,14 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       const submitted = await projectsApi.submit(id);
       if (!submitted.ok) {
         // The project itself is saved: the screen opens it for editing instead of offering to create it again.
-        const list = await load();
+        const list = await refreshProjectList();
         return { ...fail(submitted.error?.message, submitted.error?.code), project: list?.find(p => p.id === id) };
       }
     }
 
-    const list = await load();
+    const list = await refreshProjectList();
     return { ok: true, project: list?.find(p => p.id === id) };
-  }, [tenantId, load]);
+  }, [tenantId, refreshProjectList]);
 
 
   /** Reads one project's registers back from the backend and puts them on the project. */
@@ -450,7 +530,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
         // A project's own approval changes the project itself (its approval status), not only a register: read everything back.
         if (kind === 'project') {
           if (!decided.ok) return fail(decided.error?.message, decided.error?.code);
-          await load();
+          await refreshProjectList();
           return { ok: true };
         }
         return settle(projectId, decided);
@@ -481,7 +561,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     };
 
     return { ...ops, syncRegisters };
-  }, [tenantId, people, projects, settle, createAndSubmit, refreshRegisters]);
+  }, [tenantId, people, projects, settle, createAndSubmit, refreshRegisters, refreshProjectList]);
 
   const patchProject = React.useCallback((id: string, patch: Partial<Project>) => {
     setProjects(prev => prev.map(p => (p.id === id ? { ...p, ...patch } : p)));
@@ -563,7 +643,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       if (before && before.status !== project.status) {
         const moved = await projectsApi.setStatus(project.id, backendStatusOf(project.status));
         if (!moved.ok) {
-          await load();
+          await refreshProjectList();
           return fail(moved.error?.message, moved.error?.code);
         }
       }
@@ -572,7 +652,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       if (project.type === 'agile' && before && project.sprintCount && project.sprintCount !== before.sprintCount) {
         const counted = await planningOps.setSprintCount(project.id, project.sprintCount);
         if (!counted.ok) {
-          await load();
+          await refreshProjectList();
           return fail(counted.message, counted.code);
         }
       }
@@ -583,7 +663,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     changeStatus: async (id, status) => {
       const changed = await projectsApi.setStatus(id, backendStatusOf(status));
       if (!changed.ok) return fail(changed.error?.message, changed.error?.code);
-      const list = await load();
+      const list = await refreshProjectList();
       return { ok: true, project: list?.find(p => p.id === id) };
     },
 
@@ -591,7 +671,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       const removed = await projectsApi.remove(id);
       if (!removed.ok) return fail(removed.error?.message, removed.error?.code);
       // Only read everything back when a screen had already read it (the portfolio page reads its own list again).
-      if (loaded.current) await reload();
+      if (loaded.current) await refreshProjectList();
       return { ok: true };
     },
 
@@ -599,7 +679,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     ...planningOps,
     ...contractOps,
     progressUpdates
-  }), [loading, error, projects, reload, loadedOnce, ensureLoaded, load, tenantId, bodyOf, finish, registerOps, planningOps, contractOps, progressUpdates]);
+  }), [loading, error, projects, reload, loadedOnce, ensureLoaded, load, tenantId, bodyOf, finish, registerOps, planningOps, contractOps, progressUpdates, refreshProjectList]);
 
   // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
   const withProcessing = React.useMemo(() => withOperations(value, PROJECT_OPERATIONS), [value]);

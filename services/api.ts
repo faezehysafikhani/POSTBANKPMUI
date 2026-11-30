@@ -9,6 +9,7 @@
 import { takeActivityFlag } from '../tmpb/utils/sessionActivity';
 import { activePostsHeader } from '../tmpb/utils/activePost';
 import { apiBaseUrl } from '../tmpb/runtimeConfig';
+import { clearReadCache, invalidateAfterWrite, isReadPost, ReadOptions, readThrough } from './readCache';
 
 export interface ApiError {
   status: number;
@@ -67,6 +68,7 @@ export const tokenStore = {
   },
   clear() {
     accessToken = null;
+    clearReadCache(); // nothing read for this user may be shown to the next one
     dropLegacyTokens();
     try { localStorage.removeItem(REFRESH_KEY); } catch { /* ignore */ }
   }
@@ -178,7 +180,7 @@ async function toError(response: Response): Promise<ApiError> {
 /** Raised for 401 so the app can send the user back to the sign-in page. */
 export const sessionEvents = new EventTarget();
 
-async function send<T>(method: string, url: string, body?: unknown, retry = true): Promise<ApiResult<T>> {
+async function send<T>(method: string, url: string, body?: unknown, retry = true, outer?: AbortSignal): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {};
   // A FormData body (a file upload) sets its own multipart content type, with the boundary.
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -196,22 +198,26 @@ async function send<T>(method: string, url: string, body?: unknown, retry = true
 
   let response: Response;
   try {
-    response = await fetch(apiUrl(url), { method, headers, signal: AbortSignal.timeout(isForm ? 120000 : 20000), body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body) });
+    response = await fetch(apiUrl(url), { method, headers, signal: outer ? AbortSignal.any([outer, AbortSignal.timeout(isForm ? 120000 : 20000)]) : AbortSignal.timeout(isForm ? 120000 : 20000), body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body) });
   } catch (err: any) {
     // The time limit ran out (the request may still have reached the server) - not the same as "could not connect".
+    if (err?.name === 'AbortError' || outer?.aborted) return { ok: false, error: { status: 0, code: 'aborted', message: 'The request was cancelled.' } };
     if (err?.name === 'TimeoutError') return { ok: false, error: { status: 0, code: 'timeout', message: 'پاسخ سرور در زمان مقرر دریافت نشد.' } };
     return { ok: false, error: { status: 0, code: 'network', message: err?.message || 'The server could not be reached.' } };
   }
 
   if (response.status === 401 && retry && token && !isSessionOpeningUrl(url)) {
     lastEndReason = await endReasonOf(response);
-    if (await refreshSession()) return send<T>(method, url, body, false);
+    if (await refreshSession()) return send<T>(method, url, body, false, outer);
     endSessionOnServer(lastEndReason);
     tokenStore.clear();
+    clearReadCache();
     sessionEvents.dispatchEvent(new Event('expired'));
   }
 
   if (!response.ok) return { ok: false, error: await toError(response) };
+  // A write that went through makes some cached reads stale: drop those (and only those).
+  if (method !== 'GET' && !isReadPost(url)) invalidateAfterWrite(method, url);
   if (response.status === 204) return { ok: true, value: undefined as T };
   try {
     const text = await response.text();
@@ -255,10 +261,27 @@ async function download(url: string, fallbackName: string, retry = true): Promis
   return { ok: true, value: undefined };
 }
 
+/** Who is asking: the signed-in user and tenant (from the access token) and the posts they work as. Reads are shared only within this. */
+function identityOf(): string {
+  const token = tokenStore.access;
+  if (!token) return 'anonymous';
+  try {
+    const claims = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    const tenant = claims.tenant_id ?? claims.tenantId ?? claims.tid ?? '';
+    return `${claims.sub ?? claims.nameid ?? ''}|${tenant}|${activePostsHeader() ?? ''}`;
+  } catch { return `token|${activePostsHeader() ?? ''}`; }
+}
+
+const read = <T>(method: string, url: string, body: unknown, options?: ReadOptions) =>
+  readThrough<T>(method, url, body, identityOf(), signal => send<T>(method, url, body, true, signal), options);
+
 export const api = {
   download,
-  get: <T>(url: string) => send<T>('GET', url),
-  post: <T>(url: string, body?: unknown) => send<T>('POST', url, body ?? {}),
+  /** A read: shared while on its way and kept for the time its address allows (see readCache). */
+  get: <T>(url: string, options?: ReadOptions) => (isAuthUrl(url) ? send<T>('GET', url) : read<T>('GET', url, undefined, options)),
+  /** A POST that only asks a question (batch reads) is a read as well; every other POST is a write and is always sent. */
+  post: <T>(url: string, body?: unknown, options?: ReadOptions) =>
+    (isReadPost(url) ? read<T>('POST', url, body ?? {}, options) : send<T>('POST', url, body ?? {})),
   put: <T>(url: string, body?: unknown) => send<T>('PUT', url, body ?? {}),
   patch: <T>(url: string, body?: unknown) => send<T>('PATCH', url, body ?? {}),
   delete: <T>(url: string) => send<T>('DELETE', url)
