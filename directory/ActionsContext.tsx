@@ -21,6 +21,10 @@ export interface ActionsState {
   /** The requests to change an action's status, each with its approval state and history. */
   updates: ProgressUpdate[];
   reload: () => Promise<void>;
+  /** Whether the actions have been read at least once. */
+  loaded: boolean;
+  /** Reads the actions and their status requests the first time a screen needs them (nothing is read just by signing in or refreshing). */
+  ensureLoaded: () => void;
   /** Creates (no id) or updates an action. */
   saveAction: (action: ActionItem) => Promise<ProjectOutcome & { action?: ActionItem }>;
   deleteAction: (id: string) => Promise<ProjectOutcome>;
@@ -50,6 +54,10 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
   const [instances, setInstances] = React.useState<Map<string, BackendInstance>>(new Map());
   /** The Workflow instance that decides each status request, by request id. */
   const instanceOf = React.useRef(new Map<string, string>());
+  /** A screen asked for the actions (see ensureLoaded); until then nothing is read. */
+  const [wanted, setWanted] = React.useState(false);
+  const [loaded, setLoaded] = React.useState(false);
+  const ensureLoaded = React.useCallback(() => setWanted(true), []);
 
   const load = React.useCallback(async () => {
     if (!session) return;
@@ -79,6 +87,7 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
     setRaw(list.value ?? []);
     setRequests(asked.value ?? []);
     setInstances(found);
+    setLoaded(true);
     setLoading(false);
   }, [session]);
 
@@ -87,11 +96,13 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
     if (!session) {
       setRaw([]);
       setRequests([]);
-    } else if (!directory.loading) {
+      setWanted(false);
+      setLoaded(false);
+    } else if (wanted && !directory.loading) {
       void load();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, load, directory.loading, JSON.stringify(visibility)]);
+  }, [session, load, directory.loading, wanted, JSON.stringify(visibility)]);
 
   const actions = React.useMemo(
     () => raw.map(a => toUiAction(a, instances.get(a.id), people, { unitPathById: directory.unitPathById, projects })),
@@ -107,6 +118,8 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
     actions,
     updates,
     reload: load,
+    loaded,
+    ensureLoaded,
 
     saveAction: async action => {
       const body = toActionBody(action, directory.unitIdByPath);
@@ -120,7 +133,8 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
     deleteAction: async id => {
       const removed = await actionsApi.remove(id);
       if (!removed.ok) return fail(removed.error?.message, removed.error?.code);
-      await load();
+      // Only read the actions back when a screen had already read them (the portfolio page reads its own list again).
+      if (loaded) await load();
       return { ok: true };
     },
 
@@ -142,7 +156,7 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
       await load();
       return decided.ok ? { ok: true } : fail(decided.error?.message, decided.error?.code);
     }
-  }), [loading, error, actions, updates, load, directory.unitIdByPath, directory.unitPathById, people, projects, tenantId]);
+  }), [loading, error, actions, updates, load, loaded, ensureLoaded, directory.unitIdByPath, directory.unitPathById, people, projects, tenantId]);
 
   return React.createElement(ActionsContext.Provider, { value }, children);
 };

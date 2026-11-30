@@ -9,6 +9,7 @@ import { ProjectsProvider, useProjects } from './directory/ProjectsContext';
 import { ActionsProvider, useActions } from './directory/ActionsContext';
 import { StrategyProvider, useStrategy } from './directory/StrategyContext';
 import { GovernanceProvider, useGovernance } from './directory/GovernanceContext';
+import { MenuCountsProvider, useMenuCounts } from './directory/MenuCountsContext';
 import { projectErrorText } from './services/backend/errors';
 import type { ProjectOutcome } from './directory/ProjectsContext';
 import { toUiUser, uiRoleOfSession } from './services/backend/mappers';
@@ -28,6 +29,67 @@ import { ReportsDashboardPage } from './pages/ReportsPages';
 import { Header, Footer, Sidebar } from './components/Core';
 import { ApprovalCommentModal, InfoModal } from './components/Modals';
 import { SessionLimitModal, SessionWatcher } from './components/SessionComponents';
+// ------------------------------------------------------------------ page memory (survives a refresh of this tab)
+const PAGE_KEY = 'pms_current_page';
+/** Pages that read their own data (or need none): opening them does not read every project. */
+const PAGES_WITH_OWN_DATA = new Set(['main', 'portfolio', 'settings_profile', 'create_project', 'strategy_management', 'define_strategies', 'color_format', 'knowledge_management', 'edit_calendar']);
+/** Of those, the ones that use the approval chains / switches, and the ones that use the strategies or the knowledge library. */
+const GOVERNANCE_PAGES = new Set(['settings_profile']);
+const STRATEGY_PAGES = new Set(['strategy_management', 'define_strategies', 'knowledge_management']);
+/** What of a page's context is kept: plain values, and the ids of the objects it was opened for. */
+const ID_OF: Record<string, string> = { project: 'projectId', action: 'actionId', relatedProject: 'relatedProjectId', calendar: 'calendarId' };
+const PLAIN_KEYS = ['from', 'type', 'initialTab', 'fromProject', 'projectId', 'actionId', 'relatedProjectId', 'calendarId'];
+
+function storedContextOf(context: any): Record<string, unknown> | null {
+    if (!context || typeof context !== 'object') return null;
+    const kept: Record<string, unknown> = {};
+    for (const key of PLAIN_KEYS) if (context[key] !== undefined && context[key] !== null && typeof context[key] !== 'object') kept[key] = context[key];
+    for (const [key, idKey] of Object.entries(ID_OF)) if (context[key]?.id !== undefined && kept[idKey] === undefined) kept[idKey] = String(context[key].id);
+    return Object.keys(kept).length ? kept : null;
+}
+
+function storePage(page: string, context: any) {
+    try {
+        if (page === 'login') return;
+        // A saved schedule copy is not kept by id: after a refresh its project opens instead.
+        if (page === 'view_snapshot' && context?.project) {
+            sessionStorage.setItem(PAGE_KEY, JSON.stringify({ page: `create_${context.project.type}_details`, context: { projectId: String(context.project.id), type: context.project.type, from: 'portfolio' } }));
+            return;
+        }
+        sessionStorage.setItem(PAGE_KEY, JSON.stringify({ page, context: storedContextOf(context) }));
+    } catch { /* storage unavailable: a refresh then opens the dashboard */ }
+}
+
+function readStoredPage(): { page: string; context: Record<string, unknown> | null } | null {
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(PAGE_KEY) || 'null');
+        return saved && typeof saved.page === 'string' && saved.page !== 'view_snapshot' ? saved : null;
+    } catch { return null; }
+}
+
+function clearStoredPage() {
+    try { sessionStorage.removeItem(PAGE_KEY); } catch { /* storage unavailable */ }
+}
+
+/** Puts the objects back on a context that carries only their ids (once the data that holds them has been read). */
+function resolveContext(context: any, projects: Project[], actions: ActionItem[], calendars: Calendar[]): any {
+    if (!context || typeof context !== 'object') return context;
+    const resolved = { ...context };
+    if (context.projectId && !context.project) resolved.project = projects.find(p => String(p.id) === String(context.projectId));
+    if (context.relatedProjectId && !context.relatedProject) resolved.relatedProject = projects.find(p => String(p.id) === String(context.relatedProjectId));
+    if (context.actionId && !context.action) resolved.action = actions.find(a => String(a.id) === String(context.actionId));
+    if (context.calendarId && !context.calendar) resolved.calendar = calendars.find(c => String(c.id) === String(context.calendarId));
+    return resolved;
+}
+
+/** True while a page waits for the data its ids point to (it must not open empty, a form would start as a new item). */
+function isContextPending(context: any, resolved: any, projectsLoaded: boolean, actionsLoaded: boolean): boolean {
+    if (!context || typeof context !== 'object') return false;
+    if ((context.projectId && !resolved.project) || (context.relatedProjectId && !resolved.relatedProject)) return !projectsLoaded;
+    if (context.actionId && !resolved.action) return !actionsLoaded;
+    return false;
+}
+
 const AppContent = () => {
     const { t, language } = useContext(LocalizationContext);
     // --- STATE MANAGEMENT ---
@@ -65,8 +127,39 @@ const AppContent = () => {
         const user = users.find(u => u.id === auth.session!.user.id) ?? toUiUser(auth.session.user);
         return { ...user, role: uiRoleOfSession(auth.session.user, auth.session.permissions) };
     }, [auth.session, users]);
-    const [page, setPage] = useState('dashboard');
-    const [pageContext, setPageContext] = useState<any>(null);
+    // The page (and what it was opened for) survives a refresh: it is kept for this browser tab, by id only, and the page reads its own data again.
+    const [page, setPage] = useState(() => readStoredPage()?.page ?? 'dashboard');
+    const [pageContext, setPageContext] = useState<any>(() => readStoredPage()?.context ?? null);
+    useEffect(() => { storePage(page, pageContext); }, [page, pageContext]);
+    // Only screens that work on whole projects read the full project and action data; the others have calls of their own.
+    useEffect(() => {
+        if (!currentUser) return;
+        if (!PAGES_WITH_OWN_DATA.has(page)) {
+            projectsState.ensureLoaded();
+            actionsState.ensureLoaded();
+            governance.ensureLoaded();
+            strategyState.ensureLoaded();
+            return;
+        }
+        // Pages with their own data that still use the shared settings or the strategy data.
+        if (GOVERNANCE_PAGES.has(page)) governance.ensureLoaded();
+        if (STRATEGY_PAGES.has(page)) strategyState.ensureLoaded();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [page, !!currentUser]);
+    // What a page was opened for, as objects: a context that carries only ids (a refresh, or the portfolio's buttons) is resolved
+    // from the data once it has been read.
+    const resolvedContext = useMemo(() => resolveContext(pageContext, projects, actions, calendars), [pageContext, projects, actions, calendars]);
+    const contextPending = isContextPending(pageContext, resolvedContext, projectsState.loaded, actionsState.loaded);
+    // What the page was opened for no longer exists (deleted, or no longer visible): back to the portfolio rather than an empty form.
+    useEffect(() => {
+        if (!pageContext || typeof pageContext !== 'object' || contextPending) return;
+        const goneProject = (pageContext.projectId && !resolvedContext?.project) || (pageContext.relatedProjectId && !resolvedContext?.relatedProject);
+        const goneAction = pageContext.actionId && !resolvedContext?.action;
+        if (goneProject || goneAction) {
+            setPage('portfolio');
+            setPageContext(null);
+        }
+    }, [pageContext, resolvedContext, contextPending]);
     const [loginError, setLoginError] = useState<string | null>(null);
     const [infoModal, setInfoModal] = useState<{
         title: string;
@@ -101,127 +194,21 @@ const AppContent = () => {
         });
         return activityMap;
     }, [projects, calendars]);
-    const overdueProjectsCount = useMemo(() => {
-        if (!currentUser)
-            return 0;
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const visibleProjects = projects.filter(p => {
-            if (p.approvalStatus !== 'Approved')
-                return false;
-            if (currentUser.role === 'Admin')
-                return true;
-            if (currentUser.role === 'Project Manager')
-                return p.projectManagerId === currentUser.id;
-            if (currentUser.role === 'Project Team')
-                return p.teamMemberIds.includes(currentUser.id);
-            return false;
-        });
-        return visibleProjects.filter(p => {
-            const endDate = new Date(p.endDate);
-            return endDate < today && p.status !== 'Completed';
-        }).length;
-    }, [projects, currentUser]);
-    // What is waiting for the signed-in user: the backend's workflow says whose turn it is (a substitute's included); an administrator also sees every pending item.
-    const pendingApprovalsCount = useMemo(() => {
-        if (!currentUser)
-            return 0;
-        const isAdmin = currentUser.role === 'Admin';
-        const mine = (subjectId: string | undefined, pending: boolean) => pending && !!subjectId && (isAdmin || governance.waitingForMe(subjectId));
-        const open = (item: {
-            isApproved?: boolean;
-            isRejected?: boolean;
-        }) => !item.isApproved && !item.isRejected;
-        let count = progressUpdates.filter(up => mine(up.id, up.status === 'Pending Approval')).length;
-        for (const p of projects) {
-            if (mine(p.id, p.approvalStatus === 'Pending Approval'))
-                count++;
-            for (const r of p.risks || []) {
-                if (mine(r.id, open(r)))
-                    count++;
-                if (r.isApproved && mine(r.verificationReportId, r.verificationStatus === 'Pending Approval'))
-                    count++;
-            }
-            for (const item of [...(p.stakeholders || []), ...(p.statusUpdates || []), ...(p.delayReasons || []), ...(p.documents || [])]) {
-                if (mine(item.id, open(item)))
-                    count++;
-            }
-            for (const c of p.contracts || []) {
-                if (mine(c.id, !!c.isPending))
-                    count++;
-                for (const a of c.amendments || [])
-                    if (mine(a.id, !!a.isPending))
-                        count++;
-            }
-            for (const i of p.invoices || [])
-                if (mine(i.id, !!i.isPending))
-                    count++;
-        }
-        return count;
-    }, [progressUpdates, projects, currentUser, governance]);
-    const taskCenterNotificationCount = useMemo(() => {
-        if (!currentUser)
-            return 0;
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const notifiedTaskIds = new Set<string>();
-        // Waterfall tasks
-        projects
-            .filter(p => p.approvalStatus === 'Approved' && p.type === 'waterfall' && p.schedule)
-            .forEach(p => {
-            p.schedule!.forEach(activity => {
-                if (activity.assignedToId !== currentUser.id)
-                    return;
-                const processedActivity = allProcessedActivities.get(activity.id);
-                if (!processedActivity || processedActivity.isParent)
-                    return;
-                const hasPendingUpdate = progressUpdates.some(up => up.activityId === activity.id &&
-                    up.projectId === p.id &&
-                    up.status === 'Pending Approval');
-                if (hasPendingUpdate)
-                    return;
-                const isNew = (processedActivity.actualProgress || 0) === 0;
-                const isOverdue = processedActivity.endDate && new Date(processedActivity.endDate) < today && (processedActivity.actualProgress || 0) < 100;
-                if (isNew || isOverdue) {
-                    notifiedTaskIds.add(`w-${activity.id}`);
-                }
-            });
-        });
-        // Agile tasks
-        projects
-            .filter(p => p.approvalStatus === 'Approved' && p.type === 'agile' && p.kanbanTasks)
-            .forEach(p => {
-            p.kanbanTasks!.forEach(task => {
-                if (task.assignedToId !== currentUser.id)
-                    return;
-                const hasPendingUpdate = progressUpdates.some(up => up.taskId === task.id &&
-                    up.projectId === p.id &&
-                    up.status === 'Pending Approval');
-                if (hasPendingUpdate)
-                    return;
-                const isNew = task.status === 'To-Do';
-                const isOverdue = task.dueDate && new Date(task.dueDate) < today && task.status !== 'Done';
-                if (isNew || isOverdue) {
-                    notifiedTaskIds.add(`a-${task.id}`);
-                }
-            });
-        });
-        // Actions
-        actions.forEach(action => {
-            if (action.responsibleUserId !== currentUser.id)
-                return;
-            const hasPendingUpdate = progressUpdates.some(up => up.actionId === action.id &&
-                up.status === 'Pending Approval');
-            if (hasPendingUpdate)
-                return;
-            const isNew = action.status === 'Planning';
-            const isOverdue = action.endDate && new Date(action.endDate) < today && action.status !== 'Completed';
-            if (isNew || isOverdue) {
-                notifiedTaskIds.add(`act-${action.id}`);
-            }
-        });
-        return notifiedTaskIds.size;
-    }, [projects, actions, currentUser, progressUpdates, allProcessedActivities]);
+    // The red numbers on the menu come from the backend, each from its own small call (see MenuCountsContext): a refresh does not
+    // read every project to count them.
+    const menuCounts = useMenuCounts();
+    const overdueProjectsCount = menuCounts.portfolio;
+    const pendingApprovalsCount = menuCounts.approvals;
+    const taskCenterNotificationCount = menuCounts.taskCenter;
+    // After a change to projects, actions or their requests (save, approve, report ...) the numbers are asked for again.
+    const seenLoaded = React.useRef({ projects: false, actions: false });
+    useEffect(() => {
+        const firstRead = (projectsState.loaded && !seenLoaded.current.projects) || (actionsState.loaded && !seenLoaded.current.actions);
+        seenLoaded.current = { projects: projectsState.loaded, actions: actionsState.loaded };
+        if (firstRead || (!projectsState.loaded && !actionsState.loaded)) return;
+        menuCounts.refresh();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [projectsState.projects, projectsState.progressUpdates, actionsState.actions, actionsState.updates, projectsState.loaded, actionsState.loaded]);
     // The backend only sends the projects this user may see, so there is nothing to filter here.
     const visibleProjectsForCurrentUser = projects;
     // The backend's visibility rules decide which actions come back (see ActionsContext).
@@ -256,6 +243,7 @@ const AppContent = () => {
         }
     };
     const handleLogout = (): void => {
+        clearStoredPage();
         clearReferenceSession();
         void auth.signOut();
         setPage('login');
@@ -590,6 +578,8 @@ const AppContent = () => {
     };
     // --- RENDER LOGIC ---
     const renderPage = (formActions?: React.ReactNode) => {
+        // The pages see what they were opened for as objects, resolved from ids where needed.
+        const pageContext = resolvedContext;
         if (auth.restoring) {
             return <div className="content-container" style={{ textAlign: 'center', padding: '3rem' }}>...</div>;
         }
@@ -605,6 +595,9 @@ const AppContent = () => {
                         return outcome;
                     }} onCancel={auth.cancelSessionLimit}/>)}
                 </>);
+        }
+        if (contextPending) {
+            return <div className="content-container" style={{ textAlign: 'center', padding: '3rem' }}>...</div>;
         }
         switch (page) {
             case 'main':
@@ -623,7 +616,7 @@ const AppContent = () => {
             case 'create_agile_details':
                 return <ProjectDetailsPage formActions={formActions} projectType={pageContext.type} users={users} currentUser={currentUser} onNavigate={handleNavigate} onSaveProject={handleSaveProject} onUpdateProject={handleUpdateProject} onCheckProject={projectsState.checkProject} existingProject={pageContext.project} fromPage={pageContext.from} initialTab={pageContext.initialTab} calendars={calendars} setInfoModal={setInfoModal} progressUpdates={progressUpdates} onAddKanbanStatusUpdate={handleAddKanbanStatusUpdate} actions={actions} owningUnits={owningUnits} projectStatuses={projectStatuses} onSaveAction={handleSaveAction} projects={projects}/>;
             case 'portfolio':
-                return <ProjectPortfolioPage projects={projects} actions={actions} users={users} currentUser={currentUser} onNavigate={handleNavigate} progressUpdates={progressUpdates} owningUnits={owningUnits} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>;
+                return <ProjectPortfolioPage users={users} currentUser={currentUser} onNavigate={handleNavigate} owningUnits={owningUnits} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>;
             case 'delete_projects':
                 return <DeleteProjectsPage projects={projects} onDeleteProject={handleDeleteProject} onNavigate={handleNavigate}/>;
             case 'task_center':
@@ -659,9 +652,10 @@ const AppContent = () => {
                 return <div>Page not found</div>;
         }
     };
-    const creationKind = page === 'define_action' && !pageContext?.action ? 'action'
-        : page === 'create_waterfall_details' && !pageContext?.project ? 'waterfall'
-        : page === 'create_agile_details' && !pageContext?.project ? 'agile' : null;
+    // A creation (no existing item, not even by id) opens as a dialog over the portfolio.
+    const creationKind = page === 'define_action' && !pageContext?.action && !pageContext?.actionId ? 'action'
+        : page === 'create_waterfall_details' && !pageContext?.project && !pageContext?.projectId ? 'waterfall'
+        : page === 'create_agile_details' && !pageContext?.project && !pageContext?.projectId ? 'agile' : null;
     const FORM_PAGES = ['create_waterfall_details', 'create_agile_details', 'define_action', 'project_dashboard_details'];
     const closeCreation = () => {
         const sourceProject = pageContext?.fromProject && projects.find(project => project.id === pageContext.fromProject);
@@ -681,7 +675,7 @@ const AppContent = () => {
                 {currentUser && (<Sidebar currentPage={page} onNavigate={handleNavigate} currentUser={currentUser} overdueProjectsCount={overdueProjectsCount} pendingApprovalsCount={pendingApprovalsCount} taskCenterNotificationCount={taskCenterNotificationCount} onLogout={handleLogout}/>)}
                 <main className="main-content">
                     {currentUser && creationKind ? <>
-                        <ProjectPortfolioPage projects={projects} actions={actions} users={users} currentUser={currentUser} onNavigate={handleNavigate} progressUpdates={progressUpdates} owningUnits={owningUnits} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>
+                        <ProjectPortfolioPage users={users} currentUser={currentUser} onNavigate={handleNavigate} owningUnits={owningUnits} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>
                         <CreationDialog kind={creationKind} onClose={closeCreation}>
                             {formActions => <>
                                 {renderPage(formActions)}
@@ -705,6 +699,7 @@ export const App = () => {
     return (<LocalizationProvider>
             <ThemeProvider>
                 <AuthProvider>
+                    <MenuCountsProvider>
                     <DirectoryProvider>
                         <ProjectsProvider>
                             <GovernanceProvider>
@@ -716,6 +711,7 @@ export const App = () => {
                             </GovernanceProvider>
                         </ProjectsProvider>
                     </DirectoryProvider>
+                    </MenuCountsProvider>
                 </AuthProvider>
             </ThemeProvider>
         </LocalizationProvider>);

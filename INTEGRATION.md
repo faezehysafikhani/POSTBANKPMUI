@@ -57,6 +57,23 @@ Plan and the list of backend additions: `docs/ui-integration/PLAN.md` in the bac
 * `services/backend/runtimeDirectory.ts` - hands the backend-fed unit tree and calendars to plain helper functions that cannot use React context.
 * Ids are strings (the backend's GUIDs).
 
+## What a page load / refresh reads (branch `pm-completation-1405-09-09`)
+
+* **The page survives a refresh.** The current page and what it was opened for are kept for this browser tab (`sessionStorage`, key
+  `pms_current_page`), by id only (`projectId`, `actionId`, `relatedProjectId`, `calendarId`). After a refresh the same page opens and reads
+  its own data again; a page whose item no longer exists goes back to the portfolio. A saved schedule copy reopens its project. Signing out forgets it.
+* **The red numbers on the menu** come from three small calls of their own, sent on every page load (and again after a change to projects,
+  actions or their requests): `GET /api/workflow/approval-center/count`, `GET /api/portfolio/counts`, `GET /api/project-management/task-center/count`
+  (`directory/MenuCountsContext.tsx`). The browser no longer counts them from the project data.
+* **The portfolio page («سبد پروژه‌ها و اقدامات»)** is filled by one call, `GET /api/portfolio/overview`, with only the fields it shows
+  (`directory/usePortfolioOverview.ts`, `services/backend/portfolio.ts`). Its edit / dashboard buttons pass ids; its history windows read
+  the full data only when opened.
+* **Nothing else is read just by signing in or refreshing.** Projects (registers, plans, contracts), actions, governance settings and
+  strategies are read the first time a page that works on them opens (`ensureLoaded()` on each context; `App.tsx` decides per page:
+  `PAGES_WITH_OWN_DATA`, `GOVERNANCE_PAGES`, `STRATEGY_PAGES`). The people, units and calendars (`DirectoryContext`) are still read at sign-in.
+* Still to do (next steps): the management dashboard (the default landing page), project details, task centre, approval centre and reports
+  still use the full project read; each should get its own endpoint like the portfolio.
+
 ## Status per area
 
 | Area | State |

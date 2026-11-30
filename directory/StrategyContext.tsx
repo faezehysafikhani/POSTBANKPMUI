@@ -8,6 +8,8 @@ import type { BackendAlignmentScore, BackendKnowledgeDocument, BackendStrategyNo
 
 export interface StrategyState {
   loading: boolean;
+  /** Reads the strategies, alignment scores and knowledge library the first time a screen needs them (not on sign-in or refresh). */
+  ensureLoaded: () => void;
   /** The strategy tree as a flat list (a parent before its children); a strategy with sub-strategies carries the weight they add up to. */
   strategies: Strategy[];
   /** The levels the backend holds for each project and leaf strategy (None is not listed). */
@@ -89,15 +91,20 @@ export const StrategyProvider = ({ children }: { children: React.ReactNode }) =>
     setLoading(false);
   }, [session, loadStrategies, loadScores, loadKnowledge]);
 
+  /** A screen asked for these (see ensureLoaded); until then nothing is read. */
+  const [wanted, setWanted] = React.useState(false);
+  const ensureLoaded = React.useCallback(() => setWanted(true), []);
+
   React.useEffect(() => {
     if (!session) {
       setStrategies([]);
       setScores([]);
       setKnowledge([]);
-    } else {
+      setWanted(false);
+    } else if (wanted) {
       void reload();
     }
-  }, [session, reload]);
+  }, [session, reload, wanted]);
 
   const alignments = React.useMemo<ProjectStrategyAlignment[]>(
     () => scores.flatMap(s => s.levels
@@ -108,6 +115,7 @@ export const StrategyProvider = ({ children }: { children: React.ReactNode }) =>
 
   const value = React.useMemo<StrategyState>(() => ({
     loading,
+    ensureLoaded,
     strategies,
     alignments,
     alignmentPercentages,
@@ -158,7 +166,7 @@ export const StrategyProvider = ({ children }: { children: React.ReactNode }) =>
       const downloaded = await knowledgeApi.download(document.id, document.name);
       return downloaded.ok ? { ok: true } : fail(downloaded.error?.message, downloaded.error?.code);
     }
-  }), [loading, strategies, alignments, alignmentPercentages, knowledgeDocuments, reload, tenantId, loadStrategies, loadScores, loadKnowledge]);
+  }), [loading, ensureLoaded, strategies, alignments, alignmentPercentages, knowledgeDocuments, reload, tenantId, loadStrategies, loadScores, loadKnowledge]);
 
   return React.createElement(StrategyContext.Provider, { value }, children);
 };

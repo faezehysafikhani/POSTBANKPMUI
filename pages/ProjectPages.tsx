@@ -6,6 +6,10 @@ import { LocalizationContext } from '../context';
 import { User, Project, ProjectType, KanbanTask, Calendar, ProjectApprovalStatus, EnrichedProject, Strategy, AlignmentLevel, ProjectStrategyAlignment, KanbanStatus, UserRole, TranslationKey, ProgressUpdate, ActionItem, WorkStatus, ProjectActivity, ProjectRisk, ProjectStakeholder, ProjectStatusUpdate, ProjectDelayReason, ProjectDocument, PlannedProgressType, ScheduleSnapshot, WorkflowEntityType, ProjectApprovalRecord, ProjectContract, ProjectInvoice } from '../types';
 import { useAuth } from '../directory/AuthContext';
 import { useProjects } from '../directory/ProjectsContext';
+import { useActions } from '../directory/ActionsContext';
+import { useMenuCounts } from '../directory/MenuCountsContext';
+import { usePortfolioOverview } from '../directory/usePortfolioOverview';
+import type { PortfolioAction, PortfolioProject } from '../services/backend/portfolio';
 import { useGovernance } from '../directory/GovernanceContext';
 import type { RegisterKind } from '../services/backend/registers';
 import { getRuntimeUnitTree } from '../services/backend/runtimeDirectory';
@@ -765,18 +769,22 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     })), React.createElement("div", { className: "tab-content" }, renderActiveTabContent()), isSaving && React.createElement(ProjectSaveOverlay, { isPersian: language === 'fa' })));
 };
 // --- ProjectPortfolioPage ---
-export const ProjectPortfolioPage = ({ projects, actions, users, currentUser, onNavigate, progressUpdates, owningUnits, onDeleteProject, onDeleteAction }: {
-    projects: Project[];
-    actions: ActionItem[];
+export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUnits, onDeleteProject, onDeleteAction }: {
     users: User[];
     currentUser: User;
     onNavigate: (page: string, context?: any) => void;
-    progressUpdates: ProgressUpdate[];
     owningUnits: string[];
-    onDeleteProject?: (id: string) => void;
-    onDeleteAction?: (id: string) => void;
+    onDeleteProject?: (id: string) => Promise<void> | void;
+    onDeleteAction?: (id: string) => Promise<void> | void;
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
+    // The page's own data: one call with only the fields it shows (not every project's registers, plans and contracts).
+    const overview = usePortfolioOverview();
+    const { projects, actions } = overview;
+    const menuCounts = useMenuCounts();
+    // The history windows show approval histories and status requests: those are read only when one is opened.
+    const projectsState = useProjects();
+    const actionsState = useActions();
     const [isFilterOpen, setIsFilterOpen] = useState(false);
     const [isGroupingOpen, setIsGroupingOpen] = useState(false);
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
@@ -786,38 +794,46 @@ export const ProjectPortfolioPage = ({ projects, actions, users, currentUser, on
     const [typeFilter, setTypeFilter] = useState<'all' | 'waterfall' | 'agile' | 'action'>('all');
     const [groupByLevel1, setGroupByLevel1] = useState('unit');
     const [groupByLevel2, setGroupByLevel2] = useState('status');
-    const [historyModalProject, setHistoryModalProject] = useState<Project | null>(null);
-    const [actionHistoryModalId, setActionHistoryModalId] = useState<number | null>(null);
+    const [historyModalProjectId, setHistoryModalProjectId] = useState<string | null>(null);
+    const [actionHistoryModalId, setActionHistoryModalId] = useState<string | null>(null);
+    const historyModalProject = historyModalProjectId ? projectsState.projects.find(p => p.id === historyModalProjectId) ?? null : null;
+    const openProjectHistory = (projectId: string) => { projectsState.ensureLoaded(); setHistoryModalProjectId(projectId); };
+    const openActionHistory = (actionId: string) => { actionsState.ensureLoaded(); setActionHistoryModalId(actionId); };
+    /** After a delete: the page's list and the menu numbers are read again. */
+    const afterDelete = async () => { await overview.reload(); menuCounts.refresh(); };
     const auth = useAuth();
     const unitNodes = useMemo(() => getRuntimeUnitTree(), []);
     const workStatusTranslations: Record<WorkStatus, TranslationKey> = {
         'Planning': 'planning', 'In Progress': 'inProgress', 'On Hold': 'onHold', 'Completed': 'completed'
     };
-    const handleEditProjectClick = (project: Project) => {
+    // Only the id travels: the details page reads the whole project when it opens (and after a refresh).
+    const handleEditProjectClick = (project: PortfolioProject) => {
         const page = `create_${project.type}_details`;
-        onNavigate(page, { project: project, type: project.type });
+        onNavigate(page, { projectId: project.id, type: project.type });
     };
-    const handleDeleteProjectClick = (project: Project) => {
+    const handleDeleteProjectClick = async (project: PortfolioProject) => {
         if (!onDeleteProject)
             return;
         const confirmMsg = language === 'fa'
             ? `آیا از حذف پروژه "${project.name}" اطمینان دارید؟`
             : `Are you sure you want to delete project "${project.name}"?`;
         if (window.confirm(confirmMsg)) {
-            onDeleteProject(project.id);
+            await onDeleteProject(project.id);
+            await afterDelete();
         }
     };
-    const handleDeleteActionClick = (action: ActionItem) => {
+    const handleDeleteActionClick = async (action: PortfolioAction) => {
         if (!onDeleteAction)
             return;
         const confirmMsg = language === 'fa'
             ? `آیا از حذف اقدام "${action.title}" اطمینان دارید؟`
             : `Are you sure you want to delete action "${action.title}"?`;
         if (window.confirm(confirmMsg)) {
-            onDeleteAction(action.id);
+            await onDeleteAction(action.id);
+            await afterDelete();
         }
     };
-    const canEditProject = (project: Project) => {
+    const canEditProject = (project: PortfolioProject) => {
         if (!currentUser)
             return false;
         if (currentUser.role === 'Admin' || auth.can('Projects.ManageAll'))
@@ -826,11 +842,11 @@ export const ProjectPortfolioPage = ({ projects, actions, users, currentUser, on
             return true;
         if (String(project.ownerId || 1) === String(currentUser.id))
             return true;
-        if (project.teamMemberIds && project.teamMemberIds.map(String).includes(String(currentUser.id)))
+        if (project.isTeamMember)
             return true;
         return false;
     };
-    const canDeleteProject = (project: Project) => {
+    const canDeleteProject = (project: PortfolioProject) => {
         if (!currentUser)
             return false;
         // Deleting for good is its own permission on the backend; the screen only hides the button when it is missing.
@@ -844,10 +860,10 @@ export const ProjectPortfolioPage = ({ projects, actions, users, currentUser, on
             return true;
         return false;
     };
-    const canEditAction = (action: ActionItem) => {
+    const canEditAction = (action: PortfolioAction) => {
         return currentUser.role === 'Admin' || currentUser.role === 'Project Manager';
     };
-    const canDeleteAction = (action: ActionItem) => {
+    const canDeleteAction = (action: PortfolioAction) => {
         return currentUser.role === 'Admin' || currentUser.role === 'Project Manager';
     };
     const unitFilterOptions = useMemo(() => Array.from(new Set(owningUnits.map(u => getUnitLevel1And2(u)).filter(Boolean))), [owningUnits]);
@@ -877,8 +893,8 @@ export const ProjectPortfolioPage = ({ projects, actions, users, currentUser, on
     }, [actions, filterText, unitFilter, statusFilter, typeFilter]);
     type WrappedPortfolioItem = {
         isProject: boolean;
-        project?: Project;
-        action?: ActionItem;
+        project?: PortfolioProject;
+        action?: PortfolioAction;
         id: string;
     };
     // Dynamic 2-Level Grouping Computation
@@ -1026,19 +1042,19 @@ export const ProjectPortfolioPage = ({ projects, actions, users, currentUser, on
         if (item.isProject && item.project) {
             const p = item.project;
             const isAgile = p.type === 'agile';
-            return React.createElement("tr", { key: `p-${p.id}` }, React.createElement("td", null, React.createElement("div", { style: { display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' } }, p.code && React.createElement("span", { style: { fontSize: '0.75rem', fontWeight: 600, padding: '0.15rem 0.45rem', borderRadius: '4px', backgroundColor: 'var(--border-color)', color: 'var(--text-color)' } }, p.code), React.createElement("span", { style: { fontWeight: 500 } }, p.name), React.createElement("span", { className: `project-type-badge ${isAgile ? 'type-agile' : 'type-waterfall'}` }, isAgile ? (language === 'fa' ? 'چابک' : 'Agile') : (language === 'fa' ? 'آبشاری' : 'Waterfall')))), React.createElement("td", null, formatDate(p.startDate, language)), React.createElement("td", null, formatDate(p.endDate, language)), React.createElement("td", null, React.createElement("span", { className: `project-status-badge status-${p.status.toLowerCase().replace(/ /g, '-')}` }, t(workStatusTranslations[p.status]))), React.createElement("td", null, renderApprovalBadge(p.approvalStatus)), React.createElement("td", { className: "action-cell" }, canEditProject(p) && React.createElement("button", { onClick: () => handleEditProjectClick(p), className: "action-icon edit", "aria-label": t('edit'), title: t('edit') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "edit")), canDeleteProject(p) && React.createElement("button", { onClick: () => handleDeleteProjectClick(p), className: "action-icon delete", "aria-label": t('delete'), title: t('delete') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "delete")), React.createElement("button", { onClick: () => setHistoryModalProject(p), className: "action-icon history", "aria-label": t('history'), title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")), React.createElement("button", { onClick: () => onNavigate('project_dashboard_details', { project: p, from: 'portfolio' }), className: "action-icon view", "aria-label": t('viewDashboard'), title: t('viewDashboard') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "dashboard"))));
+            return React.createElement("tr", { key: `p-${p.id}` }, React.createElement("td", null, React.createElement("div", { style: { display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' } }, p.code && React.createElement("span", { style: { fontSize: '0.75rem', fontWeight: 600, padding: '0.15rem 0.45rem', borderRadius: '4px', backgroundColor: 'var(--border-color)', color: 'var(--text-color)' } }, p.code), React.createElement("span", { style: { fontWeight: 500 } }, p.name), React.createElement("span", { className: `project-type-badge ${isAgile ? 'type-agile' : 'type-waterfall'}` }, isAgile ? (language === 'fa' ? 'چابک' : 'Agile') : (language === 'fa' ? 'آبشاری' : 'Waterfall')))), React.createElement("td", null, formatDate(p.startDate, language)), React.createElement("td", null, formatDate(p.endDate, language)), React.createElement("td", null, React.createElement("span", { className: `project-status-badge status-${p.status.toLowerCase().replace(/ /g, '-')}` }, t(workStatusTranslations[p.status]))), React.createElement("td", null, renderApprovalBadge(p.approvalStatus)), React.createElement("td", { className: "action-cell" }, canEditProject(p) && React.createElement("button", { onClick: () => handleEditProjectClick(p), className: "action-icon edit", "aria-label": t('edit'), title: t('edit') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "edit")), canDeleteProject(p) && React.createElement("button", { onClick: () => handleDeleteProjectClick(p), className: "action-icon delete", "aria-label": t('delete'), title: t('delete') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "delete")), React.createElement("button", { onClick: () => openProjectHistory(p.id), className: "action-icon history", "aria-label": t('history'), title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")), React.createElement("button", { onClick: () => onNavigate('project_dashboard_details', { projectId: p.id, from: 'portfolio' }), className: "action-icon view", "aria-label": t('viewDashboard'), title: t('viewDashboard') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "dashboard"))));
         }
         else if (!item.isProject && item.action) {
             const action = item.action;
-            return React.createElement("tr", { key: `a-${action.id}` }, React.createElement("td", null, React.createElement("div", { style: { display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' } }, React.createElement("span", { style: { fontWeight: 500 } }, action.title), React.createElement("span", { className: "project-type-badge type-action" }, language === 'fa' ? 'اقدام' : 'Action'))), React.createElement("td", null, formatDate(action.startDate, language)), React.createElement("td", null, formatDate(action.endDate, language)), React.createElement("td", null, React.createElement("span", { className: `project-status-badge status-${action.status.toLowerCase().replace(/ /g, '-')}` }, t(workStatusTranslations[action.status]))), React.createElement("td", null, renderApprovalBadge('Approved')), React.createElement("td", { className: "action-cell" }, canEditAction(action) && React.createElement("button", { onClick: () => onNavigate('define_action', { action }), className: "action-icon edit", "aria-label": t('edit'), title: t('edit') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "edit")), canDeleteAction(action) && React.createElement("button", { onClick: () => handleDeleteActionClick(action), className: "action-icon delete", "aria-label": t('delete'), title: t('delete') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "delete")), React.createElement("button", { onClick: () => setActionHistoryModalId(action.id), className: "action-icon history", "aria-label": t('history'), title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history"))));
+            return React.createElement("tr", { key: `a-${action.id}` }, React.createElement("td", null, React.createElement("div", { style: { display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' } }, React.createElement("span", { style: { fontWeight: 500 } }, action.title), React.createElement("span", { className: "project-type-badge type-action" }, language === 'fa' ? 'اقدام' : 'Action'))), React.createElement("td", null, formatDate(action.startDate, language)), React.createElement("td", null, formatDate(action.endDate, language)), React.createElement("td", null, React.createElement("span", { className: `project-status-badge status-${action.status.toLowerCase().replace(/ /g, '-')}` }, t(workStatusTranslations[action.status]))), React.createElement("td", null, renderApprovalBadge('Approved')), React.createElement("td", { className: "action-cell" }, canEditAction(action) && React.createElement("button", { onClick: () => onNavigate('define_action', { actionId: action.id }), className: "action-icon edit", "aria-label": t('edit'), title: t('edit') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "edit")), canDeleteAction(action) && React.createElement("button", { onClick: () => handleDeleteActionClick(action), className: "action-icon delete", "aria-label": t('delete'), title: t('delete') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "delete")), React.createElement("button", { onClick: () => openActionHistory(action.id), className: "action-icon history", "aria-label": t('history'), title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history"))));
         }
         return null;
     })))));
-    return (React.createElement("div", { className: "content-container portfolio-workspace" }, React.createElement(PortfolioCreateActions, { onNavigate }), historyModalProject && React.createElement(ProjectHistoryModal, { project: historyModalProject, onClose: () => setHistoryModalProject(null) }), actionHistoryModalId && React.createElement(ActionHistoryModal, {
+    return (React.createElement("div", { className: "content-container portfolio-workspace" }, React.createElement(PortfolioCreateActions, { onNavigate }), historyModalProject && React.createElement(ProjectHistoryModal, { project: historyModalProject, onClose: () => setHistoryModalProjectId(null) }), actionHistoryModalId && React.createElement(ActionHistoryModal, {
         actionId: actionHistoryModalId,
         users,
-        progressUpdates,
-        actions,
+        progressUpdates: actionsState.updates,
+        actions: actionsState.actions,
         onClose: () => setActionHistoryModalId(null)
     }), React.createElement("div", { className: "page-header" }, React.createElement("h2", null, language === 'fa' ? 'سبد پروژه‌ها و اقدامات' : 'Projects & Actions Portfolio'), React.createElement("div", { className: "page-header-actions" }, React.createElement("button", {
         type: "button",
