@@ -45,6 +45,10 @@ interface GovernanceState {
   loading: boolean;
   /** Reads the approval chains, switches, project settings, hand-overs and inbox the first time a screen needs them (not on sign-in or refresh). */
   ensureLoaded: () => void;
+  /** Only the approval chains, switches and per-project settings (which tabs a project has): no inbox, no hand-overs. */
+  ensureSettings: () => void;
+  /** The approvals waiting for the user, and the hand-overs: for the tabs that show approve / reject. */
+  ensureInbox: () => void;
   /** True once the settings and the first read of the approvals inbox have arrived (after ensureLoaded). */
   loaded: boolean;
   /** Approvals waiting for the signed-in user - their own and those of the people they stand in for - as the backend lists them. */
@@ -175,9 +179,12 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
   const [delegations, setDelegations] = React.useState<Delegation[]>([]);
   /** A screen asked for these settings (see ensureLoaded); until then nothing is read. */
   const [wanted, setWanted] = React.useState(false);
+  const [wantedInbox, setWantedInbox] = React.useState(false);
   const [settingsLoaded, setSettingsLoaded] = React.useState(false);
   const [inboxLoaded, setInboxLoaded] = React.useState(false);
-  const ensureLoaded = React.useCallback(() => setWanted(true), []);
+  const ensureSettings = React.useCallback(() => setWanted(true), []);
+  const ensureInbox = React.useCallback(() => setWantedInbox(true), []);
+  const ensureLoaded = React.useCallback(() => { setWanted(true); setWantedInbox(true); }, []);
 
   const refreshInbox = React.useCallback(async () => {
     if (!session) return;
@@ -216,17 +223,21 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
     if (!session) {
       setInbox([]); setGroups([]); setVisibility(ALL_ON); setAllowApprovedProgress(false); setProjectSettings(new Map()); setDelegations([]);
       setWanted(false);
+      setWantedInbox(false);
       setSettingsLoaded(false);
       setInboxLoaded(false);
       return;
     }
     if (!wanted) return;
     setLoading(true);
-    void Promise.all([loadGroups(), loadSwitches(), loadProjectSettings(), loadDelegations()]).then(() => { setLoading(false); setSettingsLoaded(true); });
-  }, [session, wanted, loadGroups, loadSwitches, loadProjectSettings, loadDelegations]);
+    void Promise.all([loadGroups(), loadSwitches(), loadProjectSettings()]).then(() => { setLoading(false); setSettingsLoaded(true); });
+  }, [session, wanted, loadGroups, loadSwitches, loadProjectSettings]);
+
+  // The hand-overs are read with the inbox: only the screens that show approve / reject need them.
+  React.useEffect(() => { if (session && wantedInbox) void loadDelegations(); }, [session, wantedInbox, loadDelegations]);
 
   // What is waiting for the user changes whenever a register, report or contract does (a decision, a new submission).
-  React.useEffect(() => { if (wanted) void refreshInbox().then(() => setInboxLoaded(true)); }, [projects, refreshInbox, wanted]);
+  React.useEffect(() => { if (wantedInbox) void refreshInbox().then(() => setInboxLoaded(true)); }, [projects, refreshInbox, wantedInbox]);
 
   const inboxIds = React.useMemo(() => new Set(inbox.map(i => i.subjectId)), [inbox]);
 
@@ -240,6 +251,8 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
   const value = React.useMemo<GovernanceState>(() => ({
     loading,
     ensureLoaded,
+    ensureSettings,
+    ensureInbox,
     loaded: settingsLoaded && inboxLoaded,
     inbox,
     waitingForMe: subjectId => !!subjectId && inboxIds.has(subjectId),
@@ -343,7 +356,7 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
       await loadDelegations();
       return { ok: true, restoreToUserId: ended.value?.restoreToUserId };
     }
-  }), [loading, ensureLoaded, settingsLoaded, inboxLoaded, inbox, inboxIds, refreshInbox, workflow, configured, visibility, allowApprovedProgress, projectSettings, delegations, loadProjectSettings, loadDelegations]);
+  }), [loading, ensureLoaded, ensureSettings, ensureInbox, settingsLoaded, inboxLoaded, inbox, inboxIds, refreshInbox, workflow, configured, visibility, allowApprovedProgress, projectSettings, delegations, loadProjectSettings, loadDelegations]);
 
   // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
   const withProcessing = React.useMemo(() => withOperations(value, GOVERNANCE_OPERATIONS), [value]);

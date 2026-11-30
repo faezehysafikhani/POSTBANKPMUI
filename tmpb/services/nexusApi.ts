@@ -15,6 +15,8 @@
  * Enums travel as strings (JsonStringEnumConverter) and property names are camelCase.
  */
 import { takeActivityFlag } from '../utils/sessionActivity';
+import { readIdentity } from '../../services/api';
+import { invalidateAfterWrite, readThrough } from '../../services/readCache';
 import { toSafeBlob } from '../utils/safeBlob';
 import {
   Task,
@@ -613,7 +615,26 @@ function toApiError(status: number, body: any, unauthorizedMessage?: string): Ne
 
 /** The same client for API modules kept in their own file (e.g. orgStructureApi.ts). */
 export function apiRequest<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
-  return request<T>(method, path, options);
+  const shareable = method === 'GET' && (options.responseType ?? 'json') === 'json' && !options.keepalive && !options.cache && options.auth !== false;
+  return shareable ? sharedRead<T>(path, options) : request<T>(method, path, options);
+}
+
+/**
+ * A read shared with every other asker of the same thing while it is on its way, and kept for as long as the address's policy allows
+ * (reference data a few minutes; see services/readCache.ts, the one cache of the product's reads). A write through this client drops
+ * what it can change. Each asker gets its own copy; an error reaches all askers.
+ */
+async function sharedRead<T>(path: string, options: RequestOptions): Promise<T> {
+  const url = buildUrl(path, options.query).replace(nexusApiBaseUrl(), '');
+  const result = await readThrough<T>('GET', url, undefined, readIdentity(), async () => {
+    try {
+      return { ok: true, value: await request<T>('GET', path, options) };
+    } catch (error) {
+      return { ok: false, error: { status: 0, code: 'failed', message: String((error as Error)?.message ?? error), cause: error } as any };
+    }
+  });
+  if (!result.ok) throw (result.error as any)?.cause ?? new NexusApiError(NETWORK_ERROR, 0);
+  return result.value as T;
 }
 
 async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
@@ -697,6 +718,8 @@ async function request<T>(method: string, path: string, options: RequestOptions 
     throw toApiError(response.status, problem, options.unauthorizedMessage);
   }
 
+  // A write that went through makes some cached reads stale.
+  if (method !== 'GET') invalidateAfterWrite(method, path);
   if (responseType === 'blob') {
     return (await response.blob()) as unknown as T;
   }

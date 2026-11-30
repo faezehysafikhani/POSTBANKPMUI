@@ -236,6 +236,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         sections.forEach(section => void registers.ensureProjectSection(id, section));
         if (activeTab === 'actions')
             actionsState.ensureLoaded();
+        // Tabs with approve / reject buttons need the approvals waiting for the user.
+        if (activeTab !== 'charter')
+            governance.ensureInbox();
         // The saved copies of the schedule (baselines) belong to the schedule tab of a waterfall project.
         if (activeTab === 'schedule' && existingProject.type === 'waterfall')
             void registers.loadSnapshots(id);

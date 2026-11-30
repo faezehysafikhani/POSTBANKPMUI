@@ -25,7 +25,9 @@ const POLICIES: { test: RegExp; ttl: number }[] = [
   // Menu numbers: asked once, refreshed on purpose (invalidation) or after this long.
   { test: /\/(approval-center|task-center)\/count$|\/portfolio\/counts$/, ttl: 30 * SECOND },
   // Reference data: changes rarely, and every change of it passes through here (so invalidation keeps it right).
-  { test: /^\/api\/(identity\/users|identity\/roles|identity\/assignment-limit|organization\/units|calendar\/work-calendars|org-structure\/me)(\/?$|\?)/, ttl: 5 * MINUTE },
+  { test: /^\/api\/(identity\/users|identity\/roles|identity\/assignment-limit|organization\/units|calendar\/work-calendars|org-structure\/me)\/?(\?.*)?$/, ttl: 5 * MINUTE },
+  // What waits for the user: shared while it is read, and dropped by every decision or submission (see DEPENDENCIES).
+  { test: /^\/api\/workflow\/approval-center\/?$/, ttl: 15 * SECOND },
   // Project data read in batches.
   { test: /\/(for-projects|for-subjects)$|\/projects\/progress$|\/schedule\/plans$/, ttl: 30 * SECOND },
   { test: /^\/api\/(portfolio|project-management\/waterfall\/baselines)/, ttl: 30 * SECOND }
@@ -62,7 +64,7 @@ let currentIdentity = '';
 /** `/api/project-management/risks/123/submit` -> `/api/project-management/risks`: the resource a write belongs to. */
 function resourceOf(url: string): string {
   const parts = url.split('?')[0].split('/').filter(Boolean); // api, module, resource, ...
-  return '/' + parts.slice(0, parts[1] === 'project-management' || parts[1] === 'workflow' ? 3 : 2).join('/');
+  return '/' + parts.slice(0, ['project-management', 'workflow', 'identity', 'integrations'].includes(parts[1]) ? 3 : 2).join('/');
 }
 
 const ttlOf = (url: string): number => POLICIES.find(p => p.test.test(url))?.ttl ?? 0;
@@ -100,6 +102,8 @@ export function invalidateReads(...fragments: string[]): void {
 
 /** Called after a successful write: drops what it can have changed. */
 export function invalidateAfterWrite(method: string, url: string): void {
+  // Sign-in, refresh, activity pings and the like change nothing that is read for the screens.
+  if (url.startsWith('/api/identity/auth/')) return;
   const resource = resourceOf(url);
   const drops = new Set<string>([resource]);
   for (const rule of DEPENDENCIES) if (rule.written.test(url)) rule.drops.forEach(d => drops.add(d));

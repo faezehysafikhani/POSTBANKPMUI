@@ -71,6 +71,13 @@ interface ProjectsState extends PlanningOps, ContractOps {
    * Nothing about registers, plans or contracts is read, and no other project's team.
    */
   ensureSummaries: () => void;
+  /**
+   * Reads one project only (its own fields and approval state), for the screen opened on it. No other project, and none of its parts
+   * (team, plan, registers, contracts), is read: those come with ensureProjectSection when a tab needs them.
+   */
+  ensureProject: (projectId: string) => Promise<void>;
+  /** The project is on the list (after ensureProject, ensureSummaries or a full read). */
+  hasProject: (projectId: string) => boolean;
   /** Reads one part of one project the first time it is needed (a tab opening); already read parts, and anything after a full read, are not read again. */
   ensureProjectSection: (projectId: string, section: ProjectSection) => Promise<void>;
   /** The backend's own checks on a project about to be saved (nothing is saved). Pass the project's id when it is an edit. */
@@ -329,6 +336,9 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   const sectionsRead = React.useRef(new Map<string, Set<ProjectSection>>());
   /** Reads under way, by project and part: everyone asking for the same part waits for the same read. */
   const sectionsPending = React.useRef(new Map<string, Promise<void>>());
+  /** Projects read on their own (ensureProject), and the reads under way. */
+  const [singles, setSingles] = React.useState<Set<string>>(new Set());
+  const singlesPending = React.useRef(new Map<string, Promise<void>>());
 
   /** The project list alone: each project's own fields and approval state. No team, registers, plan or contracts are read. */
   const loadSummaries = React.useCallback(async (): Promise<Project[] | null> => {
@@ -370,6 +380,64 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   }, [readProjectList, buildProject]);
 
   const ensureSummaries = React.useCallback(() => setWantedSummaries(true), []);
+
+  /** One project as the screens hold it (its own fields and approval state), or null when it cannot be read / is not visible. */
+  const readOneProject = React.useCallback(async (projectId: string): Promise<Project | null> => {
+    const found = await projectsApi.get(projectId);
+    if (!found.ok || !found.value) return null;
+    let backend = found.value;
+    const flow = new Map<string, BackendInstance>();
+    if (backend.approvalStatus !== BackendApprovalStatus.NotSubmitted) {
+      const instances = await approvals.forSubjects(SubjectType.project, [projectId]);
+      for (const instance of instances.value ?? []) if (!flow.has(instance.subjectId)) flow.set(instance.subjectId, instance);
+      // A project still "pending" whose approval is no longer running: the backend puts its state right (as the list read does).
+      if (backend.approvalStatus === BackendApprovalStatus.PendingApproval && (!flow.has(projectId) || flow.get(projectId)!.status !== WORKFLOW_IN_PROGRESS)) {
+        const repaired = await projectsApi.syncApproval(projectId);
+        if (repaired.ok && repaired.value) backend = repaired.value;
+      }
+    }
+    flow.forEach(i => instanceByItem.current.set(i.subjectId, i.id));
+    return buildProject(backend, { list: [backend], membersByProject: new Map(), projectFlow: flow }, undefined);
+  }, [buildProject]);
+
+  /** Reads (or reads again) the given projects, each on its own, and puts them on the list; what was read of each stays. */
+  const readProjects = React.useCallback(async (ids: string[]): Promise<Project[] | null> => {
+    if (!session || ids.length === 0) return [];
+    const who = identityRef.current;
+    const fresh = await Promise.all(ids.map(readOneProject));
+    if (who !== identityRef.current) return null;
+    const got = fresh.filter((p): p is Project => !!p);
+    setProjects(prev => {
+      const byId = new Map(got.map(p => [p.id, p]));
+      const merged = prev.map(old => {
+        const next = byId.get(old.id);
+        if (!next) return old;
+        byId.delete(old.id);
+        const kept = Object.fromEntries([...DETAIL_KEYS, 'teamMemberIds'].map(key => [key, (old as any)[key]]));
+        return { ...next, ...kept } as Project;
+      });
+      return [...merged, ...byId.values()];
+    });
+    // A project that is gone (deleted, or no longer visible) leaves the list.
+    const gone = ids.filter(id => !got.some(p => p.id === id));
+    if (gone.length) setProjects(prev => prev.filter(p => !gone.includes(p.id)));
+    return got;
+  }, [session, readOneProject]);
+
+  const ensureProject = React.useCallback(async (projectId: string): Promise<void> => {
+    if (!projectId || loaded.current || summaryLoaded.current || projectsRef.current.some(p => p.id === projectId)) {
+      setSingles(prev => (prev.has(projectId) ? prev : new Set(prev).add(projectId)));
+      return;
+    }
+    const running = singlesPending.current.get(projectId);
+    if (running) return running;
+    const read = readProjects([projectId]).then(() => {
+      setSingles(prev => new Set(prev).add(projectId));
+    }).finally(() => singlesPending.current.delete(projectId));
+    singlesPending.current.set(projectId, read);
+    return read;
+  }, [readProjects]);
+  const hasProject = React.useCallback((projectId: string) => loadedOnce || summariesLoaded || singles.has(projectId), [loadedOnce, summariesLoaded, singles]);
 
   /** Puts what a section read on the project (and nowhere else), unless the user or the read has been overtaken meanwhile. */
   const readSection = React.useCallback(async (projectId: string, section: ProjectSection, who: string): Promise<boolean> => {
@@ -427,8 +495,12 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
    * registers, plan and contracts as they were - nothing of those is read again. Only a project not held yet gets its details read.
    * Before the first full read there is nothing to keep, so this is that read.
    */
-  const refreshProjectList = React.useCallback(async (): Promise<Project[] | null> => {
-    if (!loaded.current) return summaryLoaded.current ? refreshSummaries() : loadSummaries();
+  const refreshProjectList = React.useCallback(async (extraIds?: string[]): Promise<Project[] | null> => {
+    if (!loaded.current) {
+      if (summaryLoaded.current) return refreshSummaries();
+      // Only some projects were read on their own: those are read again (a project just created is read too).
+      return readProjects([...new Set([...projectsRef.current.map(p => p.id), ...(extraIds ?? [])])]);
+    }
     const who = identityRef.current;
     const mine = ++loadSeq.current;
     const listed = await readProjectList();
@@ -453,7 +525,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     });
     setProjects(mapped);
     return mapped;
-  }, [load, readProjectList, readDetails, buildProject, refreshSummaries, loadSummaries]);
+  }, [load, readProjectList, readDetails, buildProject, refreshSummaries, readProjects]);
 
   const reload = React.useCallback(async () => {
     await load();
@@ -469,6 +541,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       summaryLoaded.current = false;
       sectionsRead.current = new Map();
       sectionsPending.current = new Map();
+      singlesPending.current = new Map();
+      setSingles(new Set());
       setSummariesLoaded(false);
       setWantedSummaries(false);
       loaded.current = false;
@@ -511,7 +585,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       }
     }
 
-    const list = await refreshProjectList();
+    const list = await refreshProjectList([id]);
     if (!loaded.current && tenantId) {
       // Only the list is held: the team was just set, so this project's team is read again (the others were never read).
       sectionsRead.current.get(id)?.delete('team');
@@ -727,6 +801,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     ensureLoaded,
     summariesLoaded,
     ensureSummaries,
+    ensureProject,
+    hasProject,
     ensureProjectSection,
 
     checkProject: async project => {
@@ -810,7 +886,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     ...planningOps,
     ...contractOps,
     progressUpdates
-  }), [loading, error, projects, reload, loadedOnce, ensureLoaded, summariesLoaded, ensureSummaries, ensureProjectSection, load, tenantId, bodyOf, finish, registerOps, planningOps, contractOps, progressUpdates, refreshProjectList]);
+  }), [loading, error, projects, reload, loadedOnce, ensureLoaded, summariesLoaded, ensureSummaries, ensureProject, hasProject, ensureProjectSection, load, tenantId, bodyOf, finish, registerOps, planningOps, contractOps, progressUpdates, refreshProjectList]);
 
   // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
   const withProcessing = React.useMemo(() => withOperations(value, PROJECT_OPERATIONS), [value]);

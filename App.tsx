@@ -97,6 +97,12 @@ function isContextPending(context: any, resolved: any, projectsLoaded: boolean, 
     return false;
 }
 
+/** Whether the project a page was opened for is on the list yet (a full read, the list, or that project read on its own). */
+function editedProjectReady(context: any, state: { loaded: boolean; hasProject: (id: string) => boolean }): boolean {
+    const id = context?.projectId ?? context?.project?.id;
+    return state.loaded || (id ? state.hasProject(String(id)) : false);
+}
+
 const AppContent = () => {
     const { t, language } = useContext(LocalizationContext);
     // --- STATE MANAGEMENT ---
@@ -142,9 +148,10 @@ const AppContent = () => {
     useEffect(() => {
         if (!currentUser) return;
         if (PROJECT_EDIT_PAGES.has(page)) {
-            projectsState.ensureSummaries();
-            governance.ensureLoaded();
-            strategyState.ensureLoaded();
+            // The project being edited, and which tabs it has: nothing else. Each tab reads its own data when it opens (ProjectDetailsPage).
+            const projectId = pageContext?.projectId ?? pageContext?.project?.id;
+            if (projectId) void projectsState.ensureProject(String(projectId));
+            governance.ensureSettings();
             return;
         }
         if (!PAGES_WITH_OWN_DATA.has(page)) {
@@ -167,7 +174,7 @@ const AppContent = () => {
     // What a page was opened for, as objects: a context that carries only ids (a refresh, or the portfolio's buttons) is resolved
     // from the data once it has been read.
     const resolvedContext = useMemo(() => resolveContext(pageContext, projects, actions, calendars), [pageContext, projects, actions, calendars]);
-    const contextPending = isContextPending(pageContext, resolvedContext, projectsState.loaded || projectsState.summariesLoaded, actionsState.loaded);
+    const contextPending = isContextPending(pageContext, resolvedContext, editedProjectReady(pageContext, projectsState), actionsState.loaded);
     // What the page was opened for no longer exists (deleted, or no longer visible): back to the portfolio rather than an empty form.
     useEffect(() => {
         if (!pageContext || typeof pageContext !== 'object' || contextPending) return;

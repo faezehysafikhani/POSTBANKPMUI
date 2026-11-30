@@ -262,7 +262,7 @@ async function download(url: string, fallbackName: string, retry = true): Promis
 }
 
 /** Who is asking: the signed-in user and tenant (from the access token) and the posts they work as. Reads are shared only within this. */
-function identityOf(): string {
+export function readIdentity(): string {
   const token = tokenStore.access;
   if (!token) return 'anonymous';
   try {
@@ -273,7 +273,7 @@ function identityOf(): string {
 }
 
 const read = <T>(method: string, url: string, body: unknown, options?: ReadOptions) =>
-  readThrough<T>(method, url, body, identityOf(), signal => send<T>(method, url, body, true, signal), options);
+  readThrough<T>(method, url, body, readIdentity(), signal => send<T>(method, url, body, true, signal), options);
 
 export const api = {
   download,
