@@ -104,7 +104,7 @@ interface ProjectsState extends PlanningOps, ContractOps {
   /** The progress numbers are what the screen shows today; the backend will compute them itself once the schedule is connected. */
   saveStatusUpdate: (projectId: string, description: string, progress: { planned: number; actual: number }, id?: string) => Promise<ProjectOutcome>;
   deleteStatusUpdate: (projectId: string, id: string) => Promise<ProjectOutcome>;
-  saveDelayReason: (projectId: string, description: string, id?: string) => Promise<ProjectOutcome>;
+  saveDelayReason: (projectId: string, description: string, id?: string, activityId?: string) => Promise<ProjectOutcome>;
   deleteDelayReason: (projectId: string, id: string) => Promise<ProjectOutcome>;
   uploadDocument: (
     projectId: string, document: Pick<ProjectDocument, 'description' | 'type' | 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>, file: File
@@ -687,12 +687,12 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       },
       deleteStatusUpdate: async (projectId: string, id: string) => settle(projectId, await statusUpdatesApi.remove(id)),
 
-      saveDelayReason: async (projectId: string, description: string, id?: string): Promise<ProjectOutcome> => {
+      saveDelayReason: async (projectId: string, description: string, id?: string, activityId?: string): Promise<ProjectOutcome> => {
         if (!tenantId) return fail();
         const today = new Date().toISOString().slice(0, 10);
-        if (!id) return createAndSubmit(projectId, () => delayReasonsApi.create(tenant(), projectId, description, today), delayReasonsApi.submit);
+        if (!id) return createAndSubmit(projectId, () => delayReasonsApi.create(tenant(), projectId, description, today, activityId ?? null), delayReasonsApi.submit);
         const before = existing(projectId)?.delayReasons?.find(d => d.id === id);
-        const updated = await delayReasonsApi.update(id, description, before?.date ?? today, OTHER_ROOT_CAUSE);
+        const updated = await delayReasonsApi.update(id, description, before?.date ?? today, OTHER_ROOT_CAUSE, activityId ?? null);
         if (!updated.ok) return settle(projectId, updated);
         return settle(projectId, before?.isRejected ? await delayReasonsApi.submit(id) : updated);
       },

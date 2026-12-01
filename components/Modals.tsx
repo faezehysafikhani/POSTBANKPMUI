@@ -641,22 +641,26 @@ export const StatusUpdateModal = ({ isOpen, onClose, onSave, statusUpdate }: {
         placeholder: isFa ? 'گزارش آخرین وضعیت پروژه را وارد کنید یا متن حجیم خود را چسبانده و دکمه خلاصه‌سازی مدیریتی را بزنید...' : 'Enter project status update...'
     }), summaryNotice && React.createElement("div", { style: { fontSize: '0.78rem', color: '#166534', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '0.35rem 0.6rem', borderRadius: '4px', marginTop: '0.4rem' } }, summaryNotice))), React.createElement("div", { className: "modal-footer" }, React.createElement("button", { type: "submit", className: "save-btn" }, isEditing ? t('update') : t('add')), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel')))))));
 };
-export const DelayReasonModal = ({ isOpen, onClose, onSave, delayReason }: {
+export const DelayReasonModal = ({ isOpen, onClose, onSave, delayReason, activities = [] }: {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (description: string) => void;
+    onSave: (description: string, activityId?: string) => void;
     delayReason: Partial<ProjectDelayReason> | null;
+    activities?: { id: string; name: string }[];
 }): ReactElement | null => {
     const { t, language } = useContext(LocalizationContext);
     const isFa = language === 'fa';
     const [description, setDescription] = useState('');
+    const [activityId, setActivityId] = useState('');
     const [summaryNotice, setSummaryNotice] = useState<string | null>(null);
     useEffect(() => {
         if (delayReason) {
             setDescription(delayReason.description || '');
+            setActivityId(delayReason.activityId || '');
         }
         else {
             setDescription('');
+            setActivityId('');
         }
         setSummaryNotice(null);
     }, [delayReason]);
@@ -664,7 +668,7 @@ export const DelayReasonModal = ({ isOpen, onClose, onSave, delayReason }: {
         return null;
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
-        onSave(description);
+        onSave(description, activityId || undefined);
     };
     const isEditing = !!(delayReason && delayReason.id);
     return (React.createElement("div", { className: "modal-overlay", onClick: onClose }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation() }, React.createElement("form", { onSubmit: handleSubmit }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, isEditing
@@ -677,7 +681,7 @@ export const DelayReasonModal = ({ isOpen, onClose, onSave, delayReason }: {
         rows: 5,
         autoFocus: true,
         placeholder: isFa ? 'شرح یا علت تاخیر پروژه را وارد کنید یا متن مفصل را چسبانده و دکمه خلاصه‌سازی مدیریتی را بزنید...' : 'Enter delay reason...'
-    }), summaryNotice && React.createElement("div", { style: { fontSize: '0.78rem', color: '#166534', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '0.35rem 0.6rem', borderRadius: '4px', marginTop: '0.4rem' } }, summaryNotice))), React.createElement("div", { className: "modal-footer" }, React.createElement("button", { type: "submit", className: "save-btn" }, isEditing ? t('update') : t('add')), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel')))))));
+    }), summaryNotice && React.createElement("div", { style: { fontSize: '0.78rem', color: '#166534', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '0.35rem 0.6rem', borderRadius: '4px', marginTop: '0.4rem' } }, summaryNotice)), activities.length > 0 && React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "delay-activity" }, isFa ? 'فعالیت مرتبط (اختیاری)' : 'Related activity (optional)'), React.createElement("select", { id: "delay-activity", value: activityId, onChange: (e: ChangeEvent<HTMLSelectElement>) => setActivityId(e.target.value) }, React.createElement("option", { value: "" }, isFa ? '— کل پروژه —' : '— Whole project —'), activities.map(a => React.createElement("option", { key: a.id, value: a.id }, a.name))))), React.createElement("div", { className: "modal-footer" }, React.createElement("button", { type: "submit", className: "save-btn" }, isEditing ? t('update') : t('add')), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel')))))));
 };
 export const DocumentModal = ({ isOpen, onClose, onSave }: { isOpen: boolean; onClose: () => void; onSave: (doc: Omit<ProjectDocument, 'id'>, file: File | null) => void; project?: Project }): ReactElement | null => {
  const { t, language } = useContext(LocalizationContext);

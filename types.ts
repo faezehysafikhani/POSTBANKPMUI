@@ -378,6 +378,8 @@ export interface ProjectApprovalRecord {
 export interface ProjectDelayReason {
   id: string;
   description: string;
+  /** The schedule activity or task the delay concerns (optional). */
+  activityId?: string;
   date: string; // YYYY-MM-DD
   submittedBy?: string;
   isApproved?: boolean;

@@ -66,6 +66,7 @@ export interface BackendDelayReason {
   description: string;
   approvalStatus: number;
   createdByUserId: string | null;
+  activityId?: string | null;
 }
 
 export interface BackendDocument {
@@ -200,12 +201,12 @@ export const statusUpdates = {
 
 export const delayReasons = {
   forProjects: (projectIds: string[]) => forProjects<BackendDelayReason>('delay-reasons', projectIds),
-  create: (tenantId: string, projectId: string, description: string, registerDate: string) =>
+  create: (tenantId: string, projectId: string, description: string, registerDate: string, activityId: string | null = null) =>
     api.post<BackendDelayReason>(`${base}/delay-reasons/`, {
-      tenantId, projectId, registerDate, rootCause: BackendDelayRootCause.Other, description, timeImpactDays: null, costImpact: null, correctiveAction: null
+      tenantId, projectId, registerDate, rootCause: BackendDelayRootCause.Other, description, timeImpactDays: null, costImpact: null, correctiveAction: null, activityId
     }),
-  update: (id: string, description: string, registerDate: string, rootCause: number) =>
-    api.put<BackendDelayReason>(`${base}/delay-reasons/${id}`, { registerDate, rootCause, description, timeImpactDays: null, costImpact: null, correctiveAction: null }),
+  update: (id: string, description: string, registerDate: string, rootCause: number, activityId: string | null = null) =>
+    api.put<BackendDelayReason>(`${base}/delay-reasons/${id}`, { registerDate, rootCause, description, timeImpactDays: null, costImpact: null, correctiveAction: null, activityId }),
   remove: (id: string) => api.delete<void>(`${base}/delay-reasons/${id}`),
   submit: (id: string) => api.post<BackendDelayReason>(`${base}/delay-reasons/${id}/submit-for-approval`)
 };

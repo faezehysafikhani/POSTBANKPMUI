@@ -346,10 +346,10 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const handleApproveStatus = (id: string, comment?: string) => void decide('status')(id, true, comment);
     const handleRejectStatus = (id: string, comment?: string) => void decide('status')(id, false, comment);
     // Delay reasons
-    const handleSaveDelay = async (description: string) => {
+    const handleSaveDelay = async (description: string, activityId?: string) => {
         if (!description.trim())
             return;
-        if (await runChange(projectId => registers.saveDelayReason(projectId, description.trim(), editingDelay?.id))) {
+        if (await runChange(projectId => registers.saveDelayReason(projectId, description.trim(), editingDelay?.id, activityId))) {
             setIsDelayModalOpen(false);
             setEditingDelay(null);
         }
@@ -776,7 +776,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         isOpen: isDelayModalOpen,
         onClose: () => { setIsDelayModalOpen(false); setEditingDelay(null); },
         onSave: handleSaveDelay,
-        delayReason: editingDelay
+        delayReason: editingDelay,
+        activities: [...(projectData.schedule ?? []).map(a => ({ id: a.id, name: a.name })), ...(projectData.kanbanTasks ?? []).map(k => ({ id: k.id, name: k.description }))]
     }), React.createElement("div", { className: "page-header", style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' } }, React.createElement("h2", { style: { margin: 0 } }, isEditing
         ? (projectData.name || (language === 'fa' ? `ویرایش ${t(projectTypeTranslations[projectType])}` : `${t('edit')} ${t(projectTypeTranslations[projectType])}`))
         : (language === 'fa' ? `${t(projectTypeTranslations[projectType])} جدید` : `${t('newProject')} ${t(projectTypeTranslations[projectType])}`)), React.createElement("div", { className: "page-header-actions form-header-actions", style: { display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' } }, formActions, renderProjectActions(), React.createElement("button", { onClick: () => onNavigate(backTarget), className: "back-button", title: isEditing ? t('backToPortfolio') : t('backToProjectTypes'), "aria-label": isEditing ? t('backToPortfolio') : t('backToProjectTypes') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, backIcon)))), React.createElement("nav", { className: "tabs-nav" }, projectTabs.map(tab => {

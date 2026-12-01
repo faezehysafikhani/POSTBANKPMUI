@@ -214,6 +214,7 @@ export function toUiDelayReason(item: BackendDelayReason, instance: BackendInsta
     description: item.description,
     date: day(item.registerDate),
     submittedBy: item.createdByUserId ?? undefined,
+    activityId: item.activityId ?? undefined,
     ...approvalOf(item.approvalStatus, instance, people)
   };
 }
