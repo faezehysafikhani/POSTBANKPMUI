@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { dashboardApi, toDailyAgenda } from '../services/backend/dashboard';
-import type { BackendDashboardCharts, BackendDashboardSummary, DailyAgenda } from '../services/backend/dashboard';
+import type { BackendDashboardCharts, BackendDashboardOverview, BackendDashboardSummary, DailyAgenda } from '../services/backend/dashboard';
 import type { ApiResult } from '../services/api';
 import type { ReadOptions } from '../services/readCache';
 
@@ -33,6 +33,9 @@ function useDashboardRead<T>(read: (options: ReadOptions) => Promise<ApiResult<T
   }, []);
   return state;
 }
+
+/** The cards on top of the page AND the chart: one request for both (the backend counts the projects by status once). */
+export const useDashboardOverview = (): DashboardRead<BackendDashboardOverview> => useDashboardRead(options => dashboardApi.overview(options));
 
 /** The cards on top of the page. */
 export const useDashboardSummary = (): DashboardRead<BackendDashboardSummary> => useDashboardRead(options => dashboardApi.summary(options));

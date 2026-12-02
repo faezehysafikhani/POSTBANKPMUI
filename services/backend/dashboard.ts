@@ -22,6 +22,12 @@ export interface BackendDashboardCharts {
   projectsByStatus: { status: string; count: number }[];
 }
 
+/** The cards and the chart in one answer: one request, one count of the visible projects by status. */
+export interface BackendDashboardOverview {
+  summary: BackendDashboardSummary;
+  charts: BackendDashboardCharts;
+}
+
 export interface BackendAgendaProject { id: string; name: string; status: number; startDate: string | null; endDate: string | null }
 export interface BackendAgendaAction { id: string; title: string; status: number; startDate: string | null; endDate: string | null }
 export interface BackendDailyAgenda {
@@ -36,6 +42,8 @@ export interface BackendDailyAgenda {
 const base = '/api/project-management/dashboard';
 
 export const dashboardApi = {
+  /** What the page asks: the cards and the chart together (the two calls below remain for a screen that needs only one of them). */
+  overview: (options?: ReadOptions) => api.get<BackendDashboardOverview>(`${base}/overview`, options),
   summary: (options?: ReadOptions) => api.get<BackendDashboardSummary>(`${base}/summary`, options),
   charts: (options?: ReadOptions) => api.get<BackendDashboardCharts>(`${base}/charts`, options),
   /** The projects and actions that run on `day` (yyyy-MM-dd, the civil day as the calendar shows it). */
