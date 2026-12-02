@@ -8,6 +8,7 @@ import { useAuth } from '../directory/AuthContext';
 import { useProjects } from '../directory/ProjectsContext';
 import type { ProjectSection } from '../directory/ProjectsContext';
 import { useActions } from '../directory/ActionsContext';
+import { useDirectory } from '../directory/DirectoryContext';
 import { useMenuCounts } from '../directory/MenuCountsContext';
 import { usePortfolioOverview } from '../directory/usePortfolioOverview';
 import type { PortfolioAction, PortfolioProject } from '../services/backend/portfolio';
@@ -812,11 +813,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     })), React.createElement("div", { className: "tab-content" }, renderActiveTabContent())));
 };
 // --- ProjectPortfolioPage ---
-export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUnits, onDeleteProject, onDeleteAction }: {
-    users: User[];
+export const ProjectPortfolioPage = ({ currentUser, onNavigate, onDeleteProject, onDeleteAction }: {
     currentUser: User;
     onNavigate: (page: string, context?: any) => void;
-    owningUnits: string[];
     onDeleteProject?: (id: string) => Promise<void> | void;
     onDeleteAction?: (id: string) => Promise<void> | void;
 }): ReactElement => {
@@ -828,6 +827,7 @@ export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUni
     // The history windows show approval histories and status requests: those are read only when one is opened.
     const projectsState = useProjects();
     const actionsState = useActions();
+    const directory = useDirectory();
     const [isFilterOpen, setIsFilterOpen] = useState(false);
     const [isGroupingOpen, setIsGroupingOpen] = useState(false);
     const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
@@ -845,7 +845,6 @@ export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUni
     /** After a delete: the page's list and the menu numbers are read again. */
     const afterDelete = async () => { await overview.reload(); menuCounts.refresh(); };
     const auth = useAuth();
-    const unitNodes = useMemo(() => getRuntimeUnitTree(), []);
     const workStatusTranslations: Record<WorkStatus, TranslationKey> = {
         'Planning': 'planning', 'In Progress': 'inProgress', 'On Hold': 'onHold', 'Completed': 'completed'
     };
@@ -909,7 +908,8 @@ export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUni
     const canDeleteAction = (action: PortfolioAction) => {
         return currentUser.role === 'Admin' || currentUser.role === 'Project Manager';
     };
-    const unitFilterOptions = useMemo(() => Array.from(new Set(owningUnits.map(u => getUnitLevel1And2(u)).filter(Boolean))), [owningUnits]);
+    // The units to filter by are the units of what is listed (each row carries its unit's path): no unit tree is read for it.
+    const unitFilterOptions = useMemo(() => Array.from(new Set([...projects, ...actions].map(item => getUnitLevel1And2(item.owningUnit)).filter(Boolean))), [projects, actions]);
     // Filtered items
     const filteredProjects = useMemo(() => {
         const lowerCaseFilter = filterText.toLowerCase();
@@ -978,13 +978,11 @@ export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUni
             }
             if (dimension === 'manager') {
                 if (item.isProject) {
-                    const pm = users.find(u => u.id === item.project!.projectManagerId);
-                    const name = pm ? (pm.username || pm.name) : (language === 'fa' ? 'تعیین نشده' : 'Unassigned');
+                    const name = item.project!.managerLabel || (language === 'fa' ? 'تعیین نشده' : 'Unassigned');
                     return { key: `pm-${item.project!.projectManagerId}`, label: name };
                 }
                 else {
-                    const resp = users.find(u => u.id === item.action!.responsibleUserId);
-                    const name = resp ? (resp.username || resp.name) : (language === 'fa' ? 'تعیین نشده' : 'Unassigned');
+                    const name = item.action!.responsibleLabel || (language === 'fa' ? 'تعیین نشده' : 'Unassigned');
                     return { key: `resp-${item.action!.responsibleUserId}`, label: name };
                 }
             }
@@ -1023,7 +1021,7 @@ export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUni
                 totalCount
             };
         });
-    }, [filteredProjects, filteredActions, groupByLevel1, groupByLevel2, users, language, t]);
+    }, [filteredProjects, filteredActions, groupByLevel1, groupByLevel2, language, t]);
     const isGroupOpen = (key: string) => openGroups[key] !== false;
     const toggleGroup = (key: string) => {
         setOpenGroups(prev => ({ ...prev, [key]: !isGroupOpen(key) }));
@@ -1095,7 +1093,7 @@ export const ProjectPortfolioPage = ({ users, currentUser, onNavigate, owningUni
     })))));
     return (React.createElement("div", { className: "content-container portfolio-workspace" }, React.createElement(PortfolioCreateActions, { onNavigate }), historyModalProject && React.createElement(ProjectHistoryModal, { project: historyModalProject, onClose: () => setHistoryModalProjectId(null) }), actionHistoryModalId && React.createElement(ActionHistoryModal, {
         actionId: actionHistoryModalId,
-        users,
+        users: directory.users, // read when the window is opened (opening it asks for the directory)
         progressUpdates: actionsState.updates,
         actions: actionsState.actions,
         onClose: () => setActionHistoryModalId(null)

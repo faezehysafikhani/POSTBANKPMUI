@@ -59,7 +59,8 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
   /** A screen asked for the actions (see ensureLoaded); until then nothing is read. */
   const [wanted, setWanted] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
-  const ensureLoaded = React.useCallback(() => setWanted(true), []);
+  // The actions are put in order with the organisation chart's unit names: loading them asks for it.
+  const ensureLoaded = React.useCallback(() => { directory.ensureAll(); setWanted(true); }, [directory.ensureAll]);
 
   const load = React.useCallback(async () => {
     if (!session) return;

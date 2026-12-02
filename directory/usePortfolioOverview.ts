@@ -1,5 +1,4 @@
 import * as React from 'react';
-import { useDirectory } from './DirectoryContext';
 import { portfolioApi, toPortfolioAction, toPortfolioProject } from '../services/backend/portfolio';
 import { runOperation } from '../operations/OperationService';
 import type { BackendPortfolioOverview, PortfolioAction, PortfolioProject } from '../services/backend/portfolio';
@@ -34,10 +33,10 @@ function sharedOverview(): Promise<Overview> {
 
 /**
  * The portfolio page's data: one call (`GET /api/portfolio/overview`) when the page opens, with only the fields it shows. It does not
- * read the projects' registers, plans or contracts. The unit paths come from the directory (already read for the menu and forms).
+ * read the projects' registers, plans or contracts, and not the users or the unit tree either: each row carries its unit's path and
+ * its manager's / responsible's label.
  */
 export function usePortfolioOverview(): PortfolioOverview {
-  const directory = useDirectory();
   const [raw, setRaw] = React.useState<BackendPortfolioOverview>({ projects: [], actions: [] });
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -56,8 +55,8 @@ export function usePortfolioOverview(): PortfolioOverview {
 
   React.useEffect(() => { void reload(); }, [reload]);
 
-  const projects = React.useMemo(() => raw.projects.map(p => toPortfolioProject(p, directory.unitPathById)), [raw, directory.unitPathById]);
-  const actions = React.useMemo(() => raw.actions.map(a => toPortfolioAction(a, directory.unitPathById)), [raw, directory.unitPathById]);
+  const projects = React.useMemo(() => raw.projects.map(toPortfolioProject), [raw]);
+  const actions = React.useMemo(() => raw.actions.map(toPortfolioAction), [raw]);
 
   return { loading, error, projects, actions, reload };
 }

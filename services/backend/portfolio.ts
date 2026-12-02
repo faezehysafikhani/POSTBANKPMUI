@@ -18,6 +18,9 @@ export interface BackendPortfolioProject {
   ownerUserId: string | null;
   /** The signed-in user is on this project's team. */
   isTeamMember: boolean;
+  /** The words the page prints, sent with the row (so it needs neither the unit tree nor the user list). */
+  unitPath?: string | null;
+  managerLabel?: string | null;
 }
 
 /** One action row of the portfolio page. */
@@ -29,6 +32,8 @@ export interface BackendPortfolioAction {
   endDate: string | null;
   organizationUnitId: string;
   responsibleUserId: string | null;
+  unitPath?: string | null;
+  responsibleLabel?: string | null;
 }
 
 export interface BackendPortfolioOverview {
@@ -44,9 +49,9 @@ export const portfolioApi = {
 /** A portfolio row in the shape the page already draws; `isTeamMember` replaces the full team list the page used to need. */
 export type PortfolioProject = Pick<
   Project, 'id' | 'name' | 'code' | 'type' | 'status' | 'approvalStatus' | 'startDate' | 'endDate' | 'owningUnit' | 'projectManagerId' | 'ownerId'
-> & { isTeamMember: boolean };
+> & { isTeamMember: boolean; managerLabel: string };
 
-export type PortfolioAction = Pick<ActionItem, 'id' | 'title' | 'status' | 'startDate' | 'endDate' | 'owningUnit' | 'responsibleUserId'>;
+export type PortfolioAction = Pick<ActionItem, 'id' | 'title' | 'status' | 'startDate' | 'endDate' | 'owningUnit' | 'responsibleUserId'> & { responsibleLabel: string };
 
 export const PROJECT_STATUS: Record<number, WorkStatus> = {
   [BackendProjectStatus.Draft]: 'Planning',
@@ -73,8 +78,8 @@ export const ACTION_STATUS: Record<number, WorkStatus> = {
 
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
 
-/** Shape adapters only (backend numbers to the words the page uses, unit ids to the unit paths it groups by). */
-export function toPortfolioProject(p: BackendPortfolioProject, unitPathById: Map<string, string>): PortfolioProject {
+/** Shape adapters only (backend numbers to the words the page uses; the unit path and the person's label come with the row). */
+export function toPortfolioProject(p: BackendPortfolioProject): PortfolioProject {
   return {
     id: p.id,
     name: p.name,
@@ -84,21 +89,23 @@ export function toPortfolioProject(p: BackendPortfolioProject, unitPathById: Map
     approvalStatus: APPROVAL[p.approvalStatus] ?? 'Draft',
     startDate: day(p.startDate),
     endDate: day(p.endDate),
-    owningUnit: p.organizationUnitId ? unitPathById.get(p.organizationUnitId) ?? '' : '',
+    owningUnit: p.unitPath ?? '',
+    managerLabel: p.managerLabel ?? '',
     projectManagerId: p.managerUserId ?? '',
     ownerId: p.ownerUserId ?? '',
     isTeamMember: p.isTeamMember
   } as PortfolioProject;
 }
 
-export function toPortfolioAction(a: BackendPortfolioAction, unitPathById: Map<string, string>): PortfolioAction {
+export function toPortfolioAction(a: BackendPortfolioAction): PortfolioAction {
   return {
     id: a.id,
     title: a.title,
     status: ACTION_STATUS[a.status] ?? 'Planning',
     startDate: day(a.startDate),
     endDate: day(a.endDate),
-    owningUnit: unitPathById.get(a.organizationUnitId) ?? '',
+    owningUnit: a.unitPath ?? '',
+    responsibleLabel: a.responsibleLabel ?? '',
     responsibleUserId: a.responsibleUserId ?? ''
   } as PortfolioAction;
 }
