@@ -115,6 +115,7 @@ interface ProjectsState extends PlanningOps, ContractOps {
     projectId: string, document: Pick<ProjectDocument, 'description' | 'type' | 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>, file: File, mode?: SaveMode
   ) => Promise<ProjectOutcome>;
   submitDocument: (projectId: string, id: string) => Promise<ProjectOutcome>;
+  uploadDocumentVersion: (projectId: string, id: string, file: File) => Promise<ProjectOutcome>;
   /** Keeps the AI notes of a document (not stored by the backend) on the document. */
   setDocumentNotes: (projectId: string, id: string, notes: Pick<ProjectDocument, 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>) => void;
   deleteDocument: (projectId: string, id: string) => Promise<ProjectOutcome>;
@@ -728,6 +729,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
         documentsApi.submit,
         mode),
       submitDocument: async (projectId: string, id: string) => settle(projectId, await documentsApi.submit(id)),
+      uploadDocumentVersion: async (projectId: string, id: string, file: File) => settle(projectId, await documentsApi.uploadVersion(id, file)),
       setDocumentNotes: (projectId: string, id: string, notes: Pick<ProjectDocument, 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>) => {
         rememberDocumentNotes(id, notes);
         setProjects(prev => prev.map(p => (p.id !== projectId ? p : { ...p, documents: p.documents.map(d => (d.id === id ? { ...d, ...notes } : d)) })));

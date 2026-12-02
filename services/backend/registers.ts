@@ -223,7 +223,13 @@ export const documents = {
     api.put<BackendDocument>(`${base}/documents/${id}`, { description, documentType }),
   remove: (id: string) => api.delete<void>(`${base}/documents/${id}`),
   submit: (id: string) => api.post<BackendDocument>(`${base}/documents/${id}/submit-for-approval`),
-  download: (id: string, fileName: string) => api.download(`${base}/documents/${id}/download`, fileName)
+  download: (id: string, fileName: string) => api.download(`${base}/documents/${id}/download`, fileName),
+  /** A new file for the document; even a document waiting for approval takes one (it stays waiting). */
+  uploadVersion: (id: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return api.post<unknown>(`${base}/documents/${id}/versions`, form);
+  }
 };
 
 export const approvals = {

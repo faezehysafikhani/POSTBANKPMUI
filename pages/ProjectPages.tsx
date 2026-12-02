@@ -284,6 +284,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const handleSubmitStatus = (id: string) => void runChange(projectId => registers.submitStatusUpdate(projectId, id));
     const handleSubmitDelay = (id: string) => void runChange(projectId => registers.submitDelayReason(projectId, id));
     const handleSubmitDocument = (id: string) => void runChange(projectId => registers.submitDocument(projectId, id));
+    const handleNewDocumentVersion = (id: string, file: File) => void runChange(projectId => registers.uploadDocumentVersion(projectId, id, file));
     const handleApproveRisk = (riskId: string, comment?: string) => void decide('risk')(riskId, true, comment);
     const handleRejectRisk = (riskId: string, comment?: string) => void decide('risk')(riskId, false, comment);
     /** Applies a whole list of risks (the AI suggestions): what is new is created, what is missing is deleted. */
@@ -583,6 +584,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         }
                     },
                     onDownload: handleDownloadDocument,
+                    onNewVersion: handleNewDocumentVersion,
                     onEdit: handleEditDocument,
                     onDelete: handleDeleteDocument,
                     isPMOrAdmin: isPMOrOwnerOrAdmin,
