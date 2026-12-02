@@ -28,7 +28,8 @@ export function formatAmountInputDisplay(val: number | string | undefined | null
 }
 
 /** The words for where a record stands in the approval workflow (the backend decides; this only says it). */
-export function approvalBadgeText(state: { isApproved?: boolean; isRejected?: boolean; isPending?: boolean }, isFa: boolean): string | null {
+export function approvalBadgeText(state: { isApproved?: boolean; isRejected?: boolean; isPending?: boolean; isDraft?: boolean }, isFa: boolean): string | null {
+    if (state.isDraft) return isFa ? 'پیش‌نویس' : 'Draft';
     if (state.isPending) return isFa ? 'در انتظار تایید' : 'Pending approval';
     if (state.isRejected) return isFa ? 'رد شده' : 'Rejected';
     return null;
@@ -51,7 +52,7 @@ export const ContractModal = ({
 }: {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (contractData: ProjectContract) => void;
+    onSave: (contractData: ProjectContract, mode?: 'draft' | 'sent') => void;
     contract?: ProjectContract | null;
     isEditing?: boolean;
 }): ReactElement | null => {
@@ -175,7 +176,7 @@ export const ContractModal = ({
             isRejected: contract?.isRejected
         };
 
-        onSave(savedContract);
+        onSave(savedContract, ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'draft' ? 'draft' : 'sent');
         onClose();
     };
 
@@ -536,7 +537,8 @@ export const ContractModal = ({
 
                     React.createElement("div", { className: "modal-footer" },
                         React.createElement("button", { type: "button", onClick: onClose, className: "action-button cancel" }, t('cancel')),
-                        React.createElement("button", { type: "submit", className: "action-button primary" }, isEditing ? t('update') : t('save'))
+                        ...((!isEditing || contract?.isDraft || contract?.isRejected) ? [React.createElement("button", { key: 'draft', type: "submit", value: "draft", className: "action-button secondary" }, isFa ? 'ذخیره پیش‌نویس' : 'Save draft')] : []),
+                        React.createElement("button", { type: "submit", value: "sent", className: "action-button primary" }, (!isEditing || contract?.isDraft || contract?.isRejected) ? (isFa ? 'ارسال برای تأیید' : 'Submit for approval') : t('update'))
                     )
                 )
             )
@@ -558,7 +560,7 @@ export const InvoiceModal = ({
 }: {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (invoiceData: ProjectInvoice) => void;
+    onSave: (invoiceData: ProjectInvoice, mode?: 'draft' | 'sent') => void;
     invoice?: ProjectInvoice | null;
     contracts?: ProjectContract[];
     isEditing?: boolean;
@@ -600,7 +602,7 @@ export const InvoiceModal = ({
             submittedBy: invoice?.submittedBy
         };
 
-        onSave(savedInvoice);
+        onSave(savedInvoice, ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'draft' ? 'draft' : 'sent');
         onClose();
     };
 
@@ -742,7 +744,8 @@ export const InvoiceModal = ({
 
                     React.createElement("div", { className: "modal-footer" },
                         React.createElement("button", { type: "button", onClick: onClose, className: "action-button cancel" }, t('cancel')),
-                        React.createElement("button", { type: "submit", className: "action-button primary" }, isEditing ? t('update') : t('save'))
+                        ...((!isEditing || invoice?.isDraft || invoice?.isRejected) ? [React.createElement("button", { key: 'draft', type: "submit", value: "draft", className: "action-button secondary" }, isFa ? 'ذخیره پیش‌نویس' : 'Save draft')] : []),
+                        React.createElement("button", { type: "submit", value: "sent", className: "action-button primary" }, (!isEditing || invoice?.isDraft || invoice?.isRejected) ? (isFa ? 'ارسال برای تأیید' : 'Submit for approval') : t('update'))
                     )
                 )
             )
@@ -758,6 +761,7 @@ export const ProjectContractsTab = ({
     contracts = [],
     project,
     onSaveContract,
+    onSubmitContract,
     onDeleteContract,
     isReadOnly = false,
     currentUser,
@@ -770,7 +774,9 @@ export const ProjectContractsTab = ({
     contracts?: ProjectContract[];
     project: Project;
     /** Saves the contract and its addenda on the backend; resolves with whether it was accepted (the screen shows the backend's refusal). */
-    onSaveContract: (contract: ProjectContract) => Promise<boolean>;
+    onSaveContract: (contract: ProjectContract, mode?: 'draft' | 'sent') => Promise<boolean>;
+    /** Sends a saved contract for approval. */
+    onSubmitContract?: (id: string) => void;
     onDeleteContract: (id: string) => void;
     isReadOnly?: boolean;
     currentUser?: User | null;
@@ -829,8 +835,8 @@ export const ProjectContractsTab = ({
         }
     };
 
-    const handleSaveContract = (savedContract: ProjectContract) => {
-        void onSaveContract(savedContract);
+    const handleSaveContract = (savedContract: ProjectContract, mode?: 'draft' | 'sent') => {
+        void onSaveContract(savedContract, mode);
     };
 
     const filteredContracts = contracts.filter(c => {
@@ -1028,6 +1034,11 @@ export const ProjectContractsTab = ({
                                             </td>
                                             <td style={{ textAlign: 'center', padding: '0.45rem 0.6rem' }}>
                                                 <div style={{ display: 'inline-flex', gap: '3px' }}>
+                                                    {!isReadOnly && c.isDraft && onSubmitContract && (
+                                                        <button type="button" onClick={() => onSubmitContract(c.id)} className="action-icon" title={isFa ? 'ارسال برای تأیید' : 'Submit for approval'} style={{ padding: '3px', color: 'var(--primary-color, #02c754)' }}>
+                                                            <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>send</span>
+                                                        </button>
+                                                    )}
                                                     {!isReadOnly && (
                                                         <button
                                                             type="button"
@@ -1134,6 +1145,7 @@ export const ProjectInvoicesTab = ({
     contracts = [],
     project,
     onSaveInvoice,
+    onSubmitInvoice,
     onDeleteInvoice,
     isReadOnly = false,
     currentUser,
@@ -1147,7 +1159,9 @@ export const ProjectInvoicesTab = ({
     contracts?: ProjectContract[];
     project: Project;
     /** Saves the invoice on the backend; the screen shows the backend's refusal (for example an amount that does not fit the contract). */
-    onSaveInvoice: (invoice: ProjectInvoice) => Promise<boolean>;
+    onSaveInvoice: (invoice: ProjectInvoice, mode?: 'draft' | 'sent') => Promise<boolean>;
+    /** Sends a saved invoice for approval. */
+    onSubmitInvoice?: (invoice: ProjectInvoice) => void;
     onDeleteInvoice: (invoice: ProjectInvoice) => void;
     isReadOnly?: boolean;
     currentUser?: User | null;
@@ -1199,8 +1213,8 @@ export const ProjectInvoicesTab = ({
         }
     };
 
-    const handleSaveInvoice = (savedInvoice: ProjectInvoice) => {
-        void onSaveInvoice(savedInvoice);
+    const handleSaveInvoice = (savedInvoice: ProjectInvoice, mode?: 'draft' | 'sent') => {
+        void onSaveInvoice(savedInvoice, mode);
     };
 
     const filteredInvoices = invoices.filter(inv => {
@@ -1386,6 +1400,11 @@ export const ProjectInvoicesTab = ({
                                         <td style={{ fontSize: '0.74rem', color: '#648b74', padding: '0.45rem 0.6rem' }}>{inv.description || '-'}</td>
                                         <td style={{ textAlign: 'center', padding: '0.45rem 0.6rem' }}>
                                             <div style={{ display: 'inline-flex', gap: '3px' }}>
+                                                {!isReadOnly && inv.isDraft && onSubmitInvoice && (
+                                                    <button type="button" onClick={() => onSubmitInvoice(inv)} className="action-icon" title={isFa ? 'ارسال برای تأیید' : 'Submit for approval'} style={{ padding: '3px', color: 'var(--primary-color, #02c754)' }}>
+                                                        <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>send</span>
+                                                    </button>
+                                                )}
                                                 {!isReadOnly && (
                                                     <button
                                                         type="button"

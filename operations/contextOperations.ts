@@ -22,6 +22,10 @@ const saveOf = (at: number, extra: Partial<OperationOptions<any>> = {}): Describ
   const isNew = !item || item.id === undefined || item.id === null || item.id === '';
   return { kind: isNew ? 'create' : 'update', errorNotice: false, ...extra };
 };
+/** A save in `draft` mode (argument `modeAt`) only keeps the item; anything else is described by `otherwise`. */
+const draftOr = (modeAt: number, otherwise: Describe): Describe => (...args) =>
+  args[modeAt] === 'draft' ? { kind: 'save', successMessage: 'پیش‌نویس با موفقیت ذخیره شد.', errorNotice: false } : otherwise(...args);
+const sendOp = op('submit', { title: 'در حال ارسال برای تأیید...', successMessage: 'برای تأیید ارسال شد.' });
 /** Approve or reject, by the boolean at position `at`. */
 const decisionOf = (at: number): Describe => (...args) => ({ kind: args[at] ? 'approve' : 'reject', errorNotice: false });
 
@@ -32,20 +36,26 @@ export const PROJECT_OPERATIONS: Table = {
   changeStatus: op('status', { title: 'در حال تغییر وضعیت پروژه...' }),
   deleteProject: op('delete', { title: 'در حال حذف پروژه...', successMessage: 'پروژه با موفقیت حذف شد.' }),
 
-  saveRisk: saveOf(1),
+  saveRisk: draftOr(2, saveOf(1)),
+  submitRisk: sendOp,
   deleteRisk: op('delete'),
   setRiskResponseStatus: op('status'),
   submitRiskResponse: op('submit', { title: 'در حال ارسال گزارش پاسخ ریسک...' }),
   saveRiskDefinitions: op('save'),
   saveRiskMatrixColors: op('save'),
-  saveStakeholder: saveOf(1),
+  saveStakeholder: draftOr(2, saveOf(1)),
+  submitStakeholder: sendOp,
   deleteStakeholder: op('delete'),
   saveStakeholderStrategies: op('save'),
-  saveStatusUpdate: (_projectId, _description, _progress, id) => ({ kind: id ? 'update' : 'create', errorNotice: false }),
+  saveStatusUpdate: draftOr(4, (_projectId, _description, _progress, id) => ({ kind: id ? 'update' : 'create', errorNotice: false })),
+  submitStatusUpdate: sendOp,
   deleteStatusUpdate: op('delete'),
-  saveDelayReason: (_projectId, _description, id) => ({ kind: id ? 'update' : 'create', errorNotice: false }),
+  saveDelayReason: draftOr(4, (_projectId, _description, id) => ({ kind: id ? 'update' : 'create', errorNotice: false })),
+  submitDelayReason: sendOp,
   deleteDelayReason: op('delete'),
-  uploadDocument: op('upload', { title: 'در حال بارگذاری سند...', successMessage: 'سند با موفقیت بارگذاری شد.' }),
+  uploadDocument: draftOr(3, op('upload', { title: 'در حال بارگذاری سند...', successMessage: 'سند با موفقیت بارگذاری شد.' })),
+  submitDocument: sendOp,
+  uploadDocumentVersion: op('upload', { title: 'در حال بارگذاری نسخه جدید...', successMessage: 'نسخه جدید ثبت شد.' }),
   deleteDocument: op('delete'),
   downloadDocument: op('export', { title: 'در حال دریافت فایل...', successMessage: false, changesData: false }),
   syncRegisters: op('bulk', { title: 'در حال ثبت موارد پیشنهادی...' }),
@@ -70,9 +80,11 @@ export const PROJECT_OPERATIONS: Table = {
   decideUpdate: decisionOf(2),
 
   // Contracts and invoices.
-  saveContract: saveOf(1),
+  saveContract: draftOr(2, saveOf(1)),
+  submitContract: sendOp,
   deleteContract: op('delete'),
-  saveInvoice: saveOf(1),
+  saveInvoice: draftOr(2, saveOf(1)),
+  submitInvoice: sendOp,
   deleteInvoice: op('delete'),
   decideContractItem: decisionOf(2)
 };

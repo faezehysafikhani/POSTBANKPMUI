@@ -662,19 +662,20 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                 return React.createElement(ProjectContractsTab, {
                     contracts: projectData.contracts || [],
                     project: projectData as Project,
-                    onSaveContract: async (contract: ProjectContract) => {
-                        const outcome = await registers.saveContract(projectData.id!, contract);
+                    onSaveContract: async (contract: ProjectContract, mode?: 'draft' | 'sent') => {
+                        const outcome = await registers.saveContract(projectData.id!, contract, mode);
                         if (!outcome.ok)
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                         else if (outcome.pendingAddenda)
                             setInfoModal({
                                 title: language === 'fa' ? 'قرارداد' : 'Contract',
-                                message: language === 'fa'
-                                    ? 'قرارداد برای تایید ارسال شد. الحاقیه‌ها پس از تایید قرارداد قابل ثبت‌اند.'
-                                    : 'The contract was sent for approval. Addenda can be entered once it is approved.'
+                                message: mode === 'draft'
+                                    ? (language === 'fa' ? 'قرارداد به‌صورت پیش‌نویس ذخیره شد. الحاقیه‌ها پس از تایید قرارداد قابل ثبت‌اند.' : 'The contract was saved as a draft. Addenda can be entered once it is approved.')
+                                    : (language === 'fa' ? 'قرارداد برای تایید ارسال شد. الحاقیه‌ها پس از تایید قرارداد قابل ثبت‌اند.' : 'The contract was sent for approval. Addenda can be entered once it is approved.')
                             });
                         return outcome.ok;
                     },
+                    onSubmitContract: (id: string) => void runChange(projectId => registers.submitContract(projectId, id)),
                     onDeleteContract: async (id: string) => {
                         const outcome = await registers.deleteContract(projectData.id!, id);
                         if (!outcome.ok)
@@ -702,12 +703,13 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     invoices: projectData.invoices || [],
                     contracts: projectData.contracts || [],
                     project: projectData as Project,
-                    onSaveInvoice: async (invoice: ProjectInvoice) => {
-                        const outcome = await registers.saveInvoice(projectData.id!, invoice);
+                    onSaveInvoice: async (invoice: ProjectInvoice, mode?: 'draft' | 'sent') => {
+                        const outcome = await registers.saveInvoice(projectData.id!, invoice, mode);
                         if (!outcome.ok)
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                         return outcome.ok;
                     },
+                    onSubmitInvoice: (invoice: ProjectInvoice) => void runChange(projectId => registers.submitInvoice(projectId, invoice)),
                     onDeleteInvoice: async (invoice: ProjectInvoice) => {
                         const outcome = await registers.deleteInvoice(projectData.id!, invoice);
                         if (!outcome.ok)
