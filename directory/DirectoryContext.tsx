@@ -36,6 +36,14 @@ export interface EditUserForm {
 
 interface DirectoryState {
   loading: boolean;
+  /**
+   * True once the people and the organisation chart (users, units) have been read (or failed to be): the contexts that put unit names
+   * and people on projects and actions wait for it. Nothing is read just by signing in: a page asks with ensureAll() (everything) or
+   * ensureCalendars() (only the work calendars, what the dashboard needs).
+   */
+  ready: boolean;
+  ensureAll: () => void;
+  ensureCalendars: () => void;
   /** The last load failure, if any. */
   error: string | null;
   users: User[];
@@ -71,32 +79,68 @@ export const DirectoryProvider = ({ children }: { children: React.ReactNode }) =
   const [users, setUsers] = React.useState<User[]>([]);
   const [calendars, setCalendars] = React.useState<Calendar[]>([]);
   const [units, setUnits] = React.useState<BackendUnit[]>([]);
+  // What the page in front of the user needs. Nothing is read until a page asks (see ensureAll / ensureCalendars): the dashboard, for
+  // example, needs the work calendar only, not the 200 users and the unit tree.
+  const [peopleWanted, setPeopleWanted] = React.useState(false);
+  const [calendarsWanted, setCalendarsWanted] = React.useState(false);
+  const [ready, setReady] = React.useState(false);
+  const peopleStarted = React.useRef(false);
+  const calendarsStarted = React.useRef(false);
+  const ensureAll = React.useCallback(() => { setPeopleWanted(true); setCalendarsWanted(true); }, []);
+  const ensureCalendars = React.useCallback(() => setCalendarsWanted(true), []);
 
-  const reload = React.useCallback(async () => {
-    if (!session) return;
-    setLoading(true);
+  const readPeople = React.useCallback(async () => {
     // The units are the organization structure's (the same rows its chart edits); they are read here, never changed.
     // The roles are not read here: only assigning a role needs them (applyRole reads them then), and the screens that list roles have their own call.
-    const [u, un, c] = await Promise.all([
-      usersApi.list(), organization.units(), calendarsApi.list()
-    ]);
-    const firstError = [u, un, c].find(result => !result.ok);
-    setError(firstError ? firstError.error?.message ?? 'Loading failed.' : null);
-
+    const [u, un] = await Promise.all([usersApi.list(), organization.units()]);
+    const failed = [u, un].find(result => !result.ok);
     if (u.ok) setUsers((u.value ?? []).map(user => toUiUser(user)));
     if (un.ok) setUnits(un.value ?? []);
+    setReady(true);
+    return failed ? failed.error?.message ?? 'Loading failed.' : null;
+  }, []);
+
+  const readCalendars = React.useCallback(async () => {
+    const c = await calendarsApi.list();
     if (c.ok) setCalendars((c.value ?? []).map(toUiCalendar));
+    return c.ok ? null : c.error?.message ?? 'Loading failed.';
+  }, []);
+
+  /** Reads everything again (after an edit, or by a screen that needs fresh people): it counts as wanting all of it. */
+  const reload = React.useCallback(async () => {
+    if (!session) return;
+    setPeopleWanted(true);
+    setCalendarsWanted(true);
+    peopleStarted.current = true;
+    calendarsStarted.current = true;
+    setLoading(true);
+    const failures = await Promise.all([readPeople(), readCalendars()]);
+    setError(failures.find(Boolean) ?? null);
     setLoading(false);
-  }, [session]);
+  }, [session, readPeople, readCalendars]);
 
   React.useEffect(() => {
-    if (session) void reload();
-    else {
+    if (!session) {
+      peopleStarted.current = false;
+      calendarsStarted.current = false;
+      setPeopleWanted(false);
+      setCalendarsWanted(false);
+      setReady(false);
       setUsers([]);
       setCalendars([]);
       setUnits([]);
+      return;
     }
-  }, [session, reload]);
+    const pending: Promise<string | null>[] = [];
+    if (peopleWanted && !peopleStarted.current) { peopleStarted.current = true; pending.push(readPeople()); }
+    if (calendarsWanted && !calendarsStarted.current) { calendarsStarted.current = true; pending.push(readCalendars()); }
+    if (pending.length === 0) return;
+    setLoading(true);
+    void Promise.all(pending).then(failures => {
+      setError(failures.find(Boolean) ?? null);
+      setLoading(false);
+    });
+  }, [session, peopleWanted, calendarsWanted, readPeople, readCalendars]);
 
   // Publish what was read, for the plain helper functions that cannot use context (see runtimeDirectory).
   const unitNodesNow = React.useMemo(() => toUnitNodes(units), [units]);
@@ -125,6 +169,9 @@ export const DirectoryProvider = ({ children }: { children: React.ReactNode }) =
 
   const value = React.useMemo<DirectoryState>(() => ({
     loading,
+    ready,
+    ensureAll,
+    ensureCalendars,
     error,
     users,
     calendars,
@@ -175,7 +222,7 @@ export const DirectoryProvider = ({ children }: { children: React.ReactNode }) =
       });
     },
     deleteCalendar: id => run(() => calendarsApi.remove(id))
-  }), [loading, error, users, calendars, units, unitIdByPath, unitPathById, tenantId, reload, run, applyRole]);
+  }), [loading, ready, ensureAll, ensureCalendars, error, users, calendars, units, unitIdByPath, unitPathById, tenantId, reload, run, applyRole]);
 
   // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
   const withProcessing = React.useMemo(() => withOperations(value, DIRECTORY_OPERATIONS), [value]);

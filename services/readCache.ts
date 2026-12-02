@@ -22,6 +22,8 @@ export const isReadPost = (url: string): boolean => READ_POST.test(url.split('?'
 
 /** How long an answer stays fresh, by what was asked. The first matching rule wins; no rule = deduplicated but not cached. */
 const POLICIES: { test: RegExp; ttl: number }[] = [
+  // The management dashboard's cards, chart and day panel: each is one small question; every write that can change them drops them.
+  { test: /^\/api\/project-management\/dashboard\//, ttl: 30 * SECOND },
   // Menu numbers: asked once, refreshed on purpose (invalidation) or after this long.
   { test: /\/(approval-center|task-center)\/count$|\/portfolio\/counts$/, ttl: 30 * SECOND },
   // Reference data: changes rarely, and every change of it passes through here (so invalidation keeps it right).
@@ -40,8 +42,10 @@ const POLICIES: { test: RegExp; ttl: number }[] = [
 const DEPENDENCIES: { written: RegExp; drops: string[] }[] = [
   // Anything that moves a project's registers, plan, contracts or team can change the numbers on the menu and the portfolio.
   { written: /\/project-management\/(risks|stakeholders|progress-updates|delay-reasons|documents|contracts|team|waterfall|tasks|kanban|sprints)/, drops: ['/task-center/count', '/portfolio/counts', '/projects/progress'] },
-  // A decision or a submission changes what waits for people.
-  { written: /\/workflow\//, drops: ['/approval-center', '/task-center/count', '/portfolio', '/for-subjects'] },
+  // A decision or a submission changes what waits for people (and an approved project becomes active: the dashboard's numbers).
+  { written: /\/workflow\//, drops: ['/approval-center', '/task-center/count', '/portfolio', '/for-subjects', '/project-management/dashboard'] },
+  // What the dashboard counts and lists: projects, actions, who may see them (team, hand-overs, visibility switches).
+  { written: /\/project-management\/(projects|team|delegations)|\/api\/actions|\/integrations\/project-governance|\/integrations\/project-workflow/, drops: ['/project-management/dashboard'] },
   // Submitting or deciding an item is a write under its own resource, and its approval history is a read of the workflow.
   { written: /\/(submit|approve|reject|decide|withdraw)(\/|$)/, drops: ['/for-subjects', '/approval-center'] },
   // The plan's changes move the progress figures.
@@ -161,8 +165,16 @@ export function readThrough<T>(
   shared.consumers++;
   const release = () => {
     shared.consumers--;
-    // Nobody is waiting for it any more: cancel the real request.
-    if (shared.consumers <= 0) { shared.controller.abort(); if (flights.get(key) === shared) flights.delete(key); }
+    // Nobody is waiting for it any more: cancel the real request - unless someone asks for the same thing again in this very tick
+    // (React runs a component's cleanup and then its effect again when it mounts in development; that must reuse the request, not
+    // cancel it and send another).
+    if (shared.consumers <= 0) {
+      queueMicrotask(() => {
+        if (shared.consumers > 0) return;
+        shared.controller.abort();
+        if (flights.get(key) === shared) flights.delete(key);
+      });
+    }
   };
 
   // Each consumer gets its own copy: a screen that sorts or edits what it was given must not change what the others hold.

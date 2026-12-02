@@ -99,6 +99,30 @@ import / export, upload, bulk apply) runs through one place, `operations/Operati
 * The backend runs these operations synchronously (no background jobs today); a task that starts one must resolve only when the job
   has really finished (poll or SignalR inside the task, reporting progress with `context.report`).
 
+## The management dashboard's data (`pages/ManagementDashboard.tsx`)
+
+The dashboard no longer reads projects at all. It asks three small backend calls (`services/backend/dashboard.ts`, hooks in
+`directory/useManagementDashboard.ts`), each answered by the database within what the user may see:
+
+* `GET /api/project-management/dashboard/summary` - the four cards (counts and the active share);
+* `GET /api/project-management/dashboard/charts` - the projects-by-status numbers;
+* `GET /api/project-management/dashboard/daily-agenda?date=yyyy-MM-dd` - what runs on that day (the newest 200 projects and 200
+  actions, with the true counts; the page says how many more there are when a day has more).
+
+Changing the day asks only for that day: the request for the day before is cancelled, and an answer for another day is never shown.
+Changing the month asks for nothing (the calendar has no project markers); it selects the 1st, which asks for that day. A write that can
+change the numbers (a project, action, team, approval decision) drops the cached answers (`services/readCache.ts`), so coming back to the
+dashboard shows the new numbers at once.
+
+What a hard refresh on the dashboard sends: the session (`auth/refresh`, `auth/me`, `sessions/current`), the header's post switcher
+(`org-structure/me`), the work calendars, the three menu numbers, and the three dashboard calls - 11 requests. Not sent any more: the
+users and units (`DirectoryContext.ensureAll()` is called by every other page; the dashboard calls `ensureCalendars()`), the projects,
+actions, approval inbox, governance settings, strategy tree and knowledge library (`ensureLoaded()` of each context is called by the
+pages that use them), and the ~15 batch reads of registers, plans and contracts.
+
+Two duplicate reads were fixed: the strategy tree / knowledge library were read again whenever the project list arrived (their loader
+depended on it), and `auth/me` / `sessions/current` (not cached on purpose) are now shared while one is already on its way.
+
 ## Status per area
 
 | Area | State |

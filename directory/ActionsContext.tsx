@@ -100,11 +100,11 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
       setRequests([]);
       setWanted(false);
       setLoaded(false);
-    } else if (wanted && !directory.loading) {
+    } else if (wanted && directory.ready) {
       void load();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, load, directory.loading, wanted, JSON.stringify(visibility)]);
+  }, [session, load, directory.ready, wanted, JSON.stringify(visibility)]);
 
   const actions = React.useMemo(
     () => raw.map(a => toUiAction(a, instances.get(a.id), people, { unitPathById: directory.unitPathById, projects })),

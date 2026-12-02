@@ -103,10 +103,18 @@ export const StrategyProvider = ({ children }: { children: React.ReactNode }) =>
       setScores([]);
       setKnowledge([]);
       setWanted(false);
-    } else if (wanted) {
-      void reload();
+      return;
     }
-  }, [session, reload, wanted]);
+    if (!wanted) return;
+    // The strategy tree and the knowledge library do not depend on the projects: read once, not again whenever the projects arrive.
+    setLoading(true);
+    void Promise.all([loadStrategies(), loadKnowledge()]).then(() => setLoading(false));
+  }, [session, wanted, loadStrategies, loadKnowledge]);
+
+  // The alignment scores follow the projects (they are asked for by project id): read when the projects are known or change.
+  React.useEffect(() => {
+    if (session && wanted) void loadScores();
+  }, [session, wanted, loadScores]);
 
   const alignments = React.useMemo<ProjectStrategyAlignment[]>(
     () => scores.flatMap(s => s.levels

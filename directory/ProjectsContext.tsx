@@ -559,12 +559,12 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       setProjects([]);
       setWanted(false);
       setLoadedOnce(false);
-    } else if (wanted && !directory.loading) {
+    } else if (wanted && directory.ready) {
       void reload();
-    } else if (wantedSummaries && !summaryLoaded.current && !directory.loading) {
+    } else if (wantedSummaries && !summaryLoaded.current && directory.ready) {
       void loadSummaries();
     }
-  }, [session, reload, loadSummaries, directory.loading, wanted, wantedSummaries]);
+  }, [session, reload, loadSummaries, directory.ready, wanted, wantedSummaries]);
 
   // The AI notes on documents are the only thing still kept in this browser (see rememberLocalOnly).
   React.useEffect(() => {

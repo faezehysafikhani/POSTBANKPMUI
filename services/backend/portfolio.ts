@@ -48,7 +48,7 @@ export type PortfolioProject = Pick<
 
 export type PortfolioAction = Pick<ActionItem, 'id' | 'title' | 'status' | 'startDate' | 'endDate' | 'owningUnit' | 'responsibleUserId'>;
 
-const PROJECT_STATUS: Record<number, WorkStatus> = {
+export const PROJECT_STATUS: Record<number, WorkStatus> = {
   [BackendProjectStatus.Draft]: 'Planning',
   [BackendProjectStatus.Active]: 'In Progress',
   [BackendProjectStatus.OnHold]: 'On Hold',
@@ -63,7 +63,7 @@ const APPROVAL: Record<number, ProjectApprovalStatus> = {
   [BackendApprovalStatus.Rejected]: 'Rejected'
 };
 
-const ACTION_STATUS: Record<number, WorkStatus> = {
+export const ACTION_STATUS: Record<number, WorkStatus> = {
   [BackendActionStatus.Planning]: 'Planning',
   [BackendActionStatus['In Progress']]: 'In Progress',
   [BackendActionStatus.Completed]: 'Completed',

@@ -35,11 +35,13 @@ import { SessionLimitModal, SessionWatcher } from './components/SessionComponent
 // ------------------------------------------------------------------ page memory (survives a refresh of this tab)
 const PAGE_KEY = 'pms_current_page';
 /** Pages that read their own data (or need none): opening them does not read every project. */
-const PAGES_WITH_OWN_DATA = new Set(['main', 'portfolio', 'settings_profile', 'create_project', 'strategy_management', 'define_strategies', 'color_format', 'knowledge_management', 'edit_calendar']);
+const PAGES_WITH_OWN_DATA = new Set(['main', 'dashboard', 'portfolio', 'settings_profile', 'create_project', 'strategy_management', 'define_strategies', 'color_format', 'knowledge_management', 'edit_calendar']);
 /** The pages that wait for the full project and action data with the processing screen. */
 /** The project edit pages work on one project: they read the project list and, tab by tab, the parts of that one project (see ProjectDetailsPage). */
 const PROJECT_EDIT_PAGES = new Set(['create_waterfall_details', 'create_agile_details']);
-const FULL_DATA_PAGES = new Set(['approval_center', 'task_center', 'dashboard']);
+const FULL_DATA_PAGES = new Set(['approval_center', 'task_center']);
+/** Pages that need the work calendars only: they do not read the people and the organisation chart (200 users, the unit tree). */
+const LIGHT_PAGES = new Set(['dashboard']);
 /** Of those, the ones that use the approval chains / switches, and the ones that use the strategies or the knowledge library. */
 const GOVERNANCE_PAGES = new Set(['settings_profile']);
 const STRATEGY_PAGES = new Set(['strategy_management', 'define_strategies', 'knowledge_management']);
@@ -147,10 +149,14 @@ const AppContent = () => {
     // Only screens that work on whole projects read the full project and action data; the others have calls of their own.
     useEffect(() => {
         if (!currentUser) return;
+        // The people and the organisation chart are read only for pages that use them; the dashboard asks for the work calendars alone.
+        if (LIGHT_PAGES.has(page)) directory.ensureCalendars();
+        else directory.ensureAll();
         if (PROJECT_EDIT_PAGES.has(page)) {
             // The project being edited, and which tabs it has: nothing else. Each tab reads its own data when it opens (ProjectDetailsPage).
+            // It waits for the organisation chart, which names the project's unit.
             const projectId = pageContext?.projectId ?? pageContext?.project?.id;
-            if (projectId) void projectsState.ensureProject(String(projectId));
+            if (projectId && directory.ready) void projectsState.ensureProject(String(projectId));
             governance.ensureSettings();
             return;
         }
@@ -165,7 +171,7 @@ const AppContent = () => {
         if (GOVERNANCE_PAGES.has(page)) governance.ensureLoaded();
         if (STRATEGY_PAGES.has(page)) strategyState.ensureLoaded();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [page, !!currentUser]);
+    }, [page, !!currentUser, directory.ready]);
     // The pages that read the full project and action data show the processing screen («در حال دریافت اطلاعات...») until it is all here.
     const pageNeedsFullData = !!currentUser && FULL_DATA_PAGES.has(page);
     const dataFailed = projectsState.error ?? actionsState.error;
@@ -659,7 +665,7 @@ const AppContent = () => {
             case 'color_format':
                 return <ColorFormatPage onNavigate={handleNavigate}/>;
             case 'dashboard':
-                return <ManagementDashboard projects={visibleProjectsForCurrentUser} actions={visibleActionsForCurrentUser} calendars={calendars} user={currentUser} onNavigate={handleNavigate}/>;
+                return <ManagementDashboard calendars={calendars} user={currentUser} onNavigate={handleNavigate}/>;
             case 'dashboard_hub':
             case 'action_dashboard':
                 return <ProjectDashboardPage projects={visibleProjectsForCurrentUser} actions={visibleActionsForCurrentUser} users={users} calendars={calendars} onNavigate={handleNavigate} owningUnits={owningUnits} projectStatuses={projectStatuses}/>;

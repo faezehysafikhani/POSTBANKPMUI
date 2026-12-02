@@ -107,11 +107,30 @@ export async function completeLogin(ticket: string, choice: { closeSessionIds?: 
  * The signed-in user and what they may do, or null when there is no (valid) session. The access token is short-lived and
  * only lives in the page, so after a reload it is first renewed through the backend's refresh cookie.
  */
-export async function loadSession(): Promise<Session | null> {
+/**
+ * One request at a time for a read that is not cached (the session calls bypass the read cache on purpose): callers that ask while it
+ * is on its way share it, so a component mounted twice (React does it in development) or two screens asking at once send one request.
+ * The answer is not kept. `keyOf` separates askers that must not share (a different token).
+ */
+function sharedWhileRunning<T>(run: () => Promise<T>, keyOf: () => string = () => ''): () => Promise<T> {
+  let flight: { key: string; promise: Promise<T> } | null = null;
+  return () => {
+    const key = keyOf();
+    if (flight && flight.key === key) return flight.promise;
+    const mine = { key, promise: undefined as unknown as Promise<T> };
+    mine.promise = run().finally(() => { if (flight === mine) flight = null; });
+    flight = mine;
+    return mine.promise;
+  };
+}
+
+const readSession = sharedWhileRunning(async (): Promise<Session | null> => {
   if (!tokenStore.access && !(await refreshSession())) return null;
   const result = await api.get<{ user: BackendUser; permissions: string[] }>('/api/identity/auth/me');
   return result.ok && result.value ? { user: result.value.user, permissions: result.value.permissions } : null;
-}
+}, () => tokenStore.access ?? '');
+
+export const loadSession = (): Promise<Session | null> => readSession();
 
 export async function logout(): Promise<void> {
   const hadSession = !!tokenStore.access;
@@ -129,10 +148,12 @@ export interface SessionStatus {
   idleWarningSeconds: number;
 }
 
-export async function sessionStatus(): Promise<SessionStatus | null> {
+const readSessionStatus = sharedWhileRunning(async (): Promise<SessionStatus | null> => {
   const result = await api.get<SessionStatus>('/api/identity/auth/sessions/current');
   return result.ok && result.value ? result.value : null;
-}
+}, () => tokenStore.access ?? '');
+
+export const sessionStatus = (): Promise<SessionStatus | null> => readSessionStatus();
 
 /** "Stay signed in": real activity, which restarts the idle clock. */
 export async function keepSessionAlive(): Promise<boolean> {

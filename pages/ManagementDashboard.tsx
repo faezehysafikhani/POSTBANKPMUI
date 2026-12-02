@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActionItem, Calendar, Project, User } from '../types';
+import { Calendar, User } from '../types';
 import { PieDoughnutChart } from '../components/Charts';
-import { getOfficialHolidayReason, isActiveProject, toPersianDigits } from '../utils';
+import { getOfficialHolidayReason, toPersianDigits } from '../utils';
 import { gregorianDay, monthGrid, moveMonth, PERSIAN_MONTHS, persianDateKey, tehranDay } from '../components/managementCalendar';
+import { useDailyAgenda, useDashboardCharts, useDashboardSummary } from '../directory/useManagementDashboard';
+import { usePageDataOperation } from '../operations/usePageDataOperation';
 import './management-dashboard.css';
 
 // Gregorian and lunar (Hijri) dates come from the browser's built-in calendars (Intl), so nothing is fetched.
@@ -22,6 +24,8 @@ function monthSpan(start: Date, end: Date, month: Intl.DateTimeFormat, year: Int
 }
 
 const weekdays = ['ش','ی','د','س','چ','پ','ج'];
+// Built once: a formatter per row made a long day panel slow to draw.
+const shortDateFormat = new Intl.DateTimeFormat('fa-IR', { month: 'short', day: 'numeric' });
 
 // «پروژه جدید» opens a small menu (waterfall / agile); «اقدام جدید» goes straight to the action form.
 function CreateButtons({ onNavigate, compact = false }: { onNavigate:(page:string,context?:any)=>void; compact?: boolean }) {
@@ -47,9 +51,10 @@ function CreateButtons({ onNavigate, compact = false }: { onNavigate:(page:strin
 }
 const statusLabels: Record<string,string> = {'In Progress':'در حال انجام','Planning':'برنامه‌ریزی','Completed':'تکمیل شده','On Hold':'متوقف شده','Not Started':'شروع نشده','Cancelled':'لغو شده'};
 const isoDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
-// An item belongs to a day while that day lies between its start and end dates (either may be missing).
-const runsOn = (day: string, start?: string|null, end?: string|null) => !!(start||end) && (!start||start.slice(0,10)<=day) && (!end||end.slice(0,10)>=day);
-export function ManagementDashboard({ projects, actions, calendars, user, onNavigate }: { projects:Project[]; actions:ActionItem[]; calendars:Calendar[]; user:User; onNavigate:(page:string,context?:any)=>void }) {
+// What the page shows comes from the dashboard's own small backend calls (cards, chart, and the day panel for the chosen day): the
+// backend counts, groups and picks the items of a day (a project or action belongs to a day while it lies between its start and end
+// dates, either may be missing); no project or action list is loaded here.
+export function ManagementDashboard({ calendars, user, onNavigate }: { calendars:Calendar[]; user:User; onNavigate:(page:string,context?:any)=>void }) {
   const today = tehranDay();
   const [month, setMonth] = useState({year:today.jy,month:today.jm});
   const [selected, setSelected] = useState(persianDateKey(today.jy,today.jm,today.jd));
@@ -60,18 +65,19 @@ export function ManagementDashboard({ projects, actions, calendars, user, onNavi
   const grid = monthGrid(month.year,month.month);
   const todayKey = persianDateKey(today.jy,today.jm,today.jd);
   const workCalendar = calendars.find(calendar=>calendar.isDefault) || calendars[0];
-  const active = projects.filter(isActiveProject).length;
-  const openActions = actions.filter(action=>action.status!=='Completed').length;
-  const percentage = projects.length ? Math.round(active/projects.length*100) : 0;
+  const summaryRead = useDashboardSummary();
+  const chartsRead = useDashboardCharts();
+  const summary = summaryRead.data ?? {totalProjects:0,totalActions:0,activeProjects:0,activeProjectsPercent:0,openActions:0};
   const stats = [
-    {label:'تعداد کل پروژه‌ها',value:projects.length,hint:'سبد پروژه‌های پست بانک',icon:'folder_special',color:'aqua'},
-    {label:'تعداد کل اقدامات',value:actions.length,hint:'اقدامات ثبت‌شده',icon:'assignment',color:'blue'},
-    {label:'پروژه‌های فعال',value:active,hint:`${toPersianDigits(percentage)}٪ از کل پروژه‌ها`,icon:'track_changes',color:'green'},
-    {label:'اقدامات باز',value:openActions,hint:'نیازمند پیگیری',icon:'inbox',color:'orange'},
+    {label:'تعداد کل پروژه‌ها',value:summary.totalProjects,hint:'سبد پروژه‌های پست بانک',icon:'folder_special',color:'aqua'},
+    {label:'تعداد کل اقدامات',value:summary.totalActions,hint:'اقدامات ثبت‌شده',icon:'assignment',color:'blue'},
+    {label:'پروژه‌های فعال',value:summary.activeProjects,hint:`${toPersianDigits(summary.activeProjectsPercent)}٪ از کل پروژه‌ها`,icon:'track_changes',color:'green'},
+    {label:'اقدامات باز',value:summary.openActions,hint:'نیازمند پیگیری',icon:'inbox',color:'orange'},
   ];
+  const countOf = (status:string) => chartsRead.data?.projectsByStatus.find(slice=>slice.status===status)?.count ?? 0;
   const chart = [
-    {label:'در حال انجام',value:active,color:'var(--pb-chart-main, #35bb6d)'}, {label:'برنامه‌ریزی',value:projects.filter(p=>p.status==='Planning').length,color:'#e9b16b'},
-    {label:'تکمیل شده',value:projects.filter(p=>p.status==='Completed').length,color:'#5fb89e'}, {label:'متوقف شده',value:projects.filter(p=>p.status==='On Hold').length,color:'#db8994'},
+    {label:'در حال انجام',value:countOf('InProgress'),color:'var(--pb-chart-main, #35bb6d)'}, {label:'برنامه‌ریزی',value:countOf('Planning'),color:'#e9b16b'},
+    {label:'تکمیل شده',value:countOf('Completed'),color:'#5fb89e'}, {label:'متوقف شده',value:countOf('OnHold'),color:'#db8994'},
   ];
   useEffect(()=>{
     if(!dayMenu)return;
@@ -96,9 +102,17 @@ export function ManagementDashboard({ projects, actions, calendars, user, onNavi
   function changeMonth(delta:number){const next=moveMonth(month.year,month.month,delta);setMonth(next);setSelected(persianDateKey(next.year,next.month,1));}
   const [selectedYear,selectedMonth,selectedDay]=selected.split('/').map(Number);
   const selectedIso=isoDay(gregorianDay(selectedYear,selectedMonth,selectedDay));
-  const dayProjects=projects.filter(project=>runsOn(selectedIso,project.startDate,project.endDate));
-  const dayActions=actions.filter(action=>runsOn(selectedIso,action.startDate,action.endDate));
-  const shortDate=(value?:string|null)=>{if(!value)return '—';const [y,m,d]=value.slice(0,10).split('-').map(Number);return y?new Intl.DateTimeFormat('fa-IR',{month:'short',day:'numeric'}).format(new Date(y,m-1,d,12)):'—';};
+  // Only the chosen day is asked for; changing the day cancels the request for the day before and never shows its list under the new day.
+  const agenda=useDailyAgenda(selectedIso);
+  const dayProjects=agenda.data?.projects ?? [];
+  const dayActions=agenda.data?.actions ?? [];
+  // The processing screen covers the page only until the first answers are here; later day changes load inside the panel.
+  const [ready,setReady]=useState(false);
+  const readError=summaryRead.error ?? chartsRead.error ?? agenda.error;
+  const stillLoading=summaryRead.loading||chartsRead.loading||agenda.loading;
+  useEffect(()=>{if(!stillLoading)setReady(true);},[stillLoading]);
+  usePageDataOperation('page.dashboard',!ready&&!readError,readError);
+  const shortDate=(value?:string|null)=>{if(!value)return '—';const [y,m,d]=value.slice(0,10).split('-').map(Number);return y?shortDateFormat.format(new Date(y,m-1,d,12)):'—';};
   const gregorianStart=gregorianDay(month.year,month.month,1),gregorianEnd=gregorianDay(month.year,month.month,grid.days);
   function dayKey(event:React.KeyboardEvent,day:number){
     let next=day;
@@ -132,13 +146,13 @@ export function ManagementDashboard({ projects, actions, calendars, user, onNavi
       <section className="mg-agenda-card" aria-labelledby="mg-agenda-title">
         <div className="mg-card-heading"><div><h3 id="mg-agenda-title">برنامه {toPersianDigits(selectedDay)} {PERSIAN_MONTHS[selectedMonth-1]} {toPersianDigits(selectedYear)}</h3></div></div>
         <div className="mg-agenda-list" tabIndex={0} aria-label="فهرست کارهای روز">
-          <h4><span className="material-symbols-outlined" aria-hidden="true">folder_special</span>پروژه‌ها<b>{toPersianDigits(dayProjects.length)}</b></h4>
-          {dayProjects.length?dayProjects.map(project=><button type="button" className="mg-agenda-item project" key={project.id} onClick={()=>onNavigate('project_dashboard_details',{project,from:'dashboard'})}><span className="mg-agenda-mark" aria-hidden="true"/><span><strong>{project.name}</strong><small>{shortDate(project.startDate)} تا {shortDate(project.endDate)}</small></span><em>{statusLabels[project.status]||project.status}</em></button>):<p className="mg-muted">پروژه‌ای در این روز در جریان نیست.</p>}
-          <h4><span className="material-symbols-outlined" aria-hidden="true">assignment</span>اقدامات<b>{toPersianDigits(dayActions.length)}</b></h4>
-          {dayActions.length?dayActions.map(action=><button type="button" className="mg-agenda-item action" key={action.id} onClick={()=>onNavigate('define_action',{action,from:'dashboard'})}><span className="mg-agenda-mark" aria-hidden="true"/><span><strong>{action.title}</strong><small>{shortDate(action.startDate)} تا {shortDate(action.endDate)}</small></span><em>{statusLabels[action.status]||action.status}</em></button>):<p className="mg-muted">اقدامی در این روز در جریان نیست.</p>}
+          <h4><span className="material-symbols-outlined" aria-hidden="true">folder_special</span>پروژه‌ها<b>{agenda.data?toPersianDigits(agenda.data.projectCount):'…'}</b></h4>
+          {agenda.loading?<p className="mg-muted" role="status">در حال دریافت برنامه روز…</p>:agenda.error?<p className="mg-muted" role="alert">{agenda.error}</p>:dayProjects.length?<>{dayProjects.map(project=><button type="button" className="mg-agenda-item project" key={project.id} onClick={()=>onNavigate('project_dashboard_details',{projectId:project.id,from:'dashboard'})}><span className="mg-agenda-mark" aria-hidden="true"/><span><strong>{project.title}</strong><small>{shortDate(project.startDate)} تا {shortDate(project.endDate)}</small></span><em>{statusLabels[project.status]||project.status}</em></button>)}{agenda.data&&agenda.data.projectCount>dayProjects.length&&<p className="mg-muted">و {toPersianDigits(agenda.data.projectCount-dayProjects.length)} پروژه‌ی دیگر (تازه‌ترین‌ها نشان داده شده‌اند)؛ همه را در سبد پروژه‌ها ببینید.</p>}</>:<p className="mg-muted">پروژه‌ای در این روز در جریان نیست.</p>}
+          <h4><span className="material-symbols-outlined" aria-hidden="true">assignment</span>اقدامات<b>{agenda.data?toPersianDigits(agenda.data.actionCount):'…'}</b></h4>
+          {agenda.loading?<p className="mg-muted" role="status">در حال دریافت برنامه روز…</p>:agenda.error?<p className="mg-muted" role="alert">{agenda.error}</p>:dayActions.length?<>{dayActions.map(action=><button type="button" className="mg-agenda-item action" key={action.id} onClick={()=>onNavigate('define_action',{actionId:action.id,from:'dashboard'})}><span className="mg-agenda-mark" aria-hidden="true"/><span><strong>{action.title}</strong><small>{shortDate(action.startDate)} تا {shortDate(action.endDate)}</small></span><em>{statusLabels[action.status]||action.status}</em></button>)}{agenda.data&&agenda.data.actionCount>dayActions.length&&<p className="mg-muted">و {toPersianDigits(agenda.data.actionCount-dayActions.length)} اقدام دیگر (تازه‌ترین‌ها نشان داده شده‌اند)؛ همه را در سبد پروژه‌ها و اقدامات ببینید.</p>}</>:<p className="mg-muted">اقدامی در این روز در جریان نیست.</p>}
         </div>
       </section>
     </div>
-    <section className="mg-status-card" aria-labelledby="mg-status-title"><div className="mg-card-heading"><div><h3 id="mg-status-title">پروژه‌ها بر اساس وضعیت</h3><p>توزیع وضعیت سبد پروژه‌ها</p></div><span className="mg-small-badge">دایره‌ای</span></div><div className="mg-status-body"><div className="mg-status-chart">{projects.length?<PieDoughnutChart data={chart.filter(item=>item.value>0).map(item=>({name:item.label,value:item.value,color:item.color}))} type="doughnut"/>:<div className="mg-empty-chart"><span className="material-symbols-outlined">donut_large</span><strong>۰</strong><p>هنوز پروژه‌ای ثبت نشده است.</p></div>}</div><div className="mg-status-summary">{chart.map(item=><div key={item.label}><span><i style={{background:item.color}}/>{item.label}</span><strong>{toPersianDigits(item.value)}</strong></div>)}</div></div><button type="button" className="cancel-btn mg-portfolio-link" onClick={()=>onNavigate('portfolio')}>مشاهده سبد پروژه‌ها و اقدامات <span className="material-symbols-outlined" aria-hidden="true">arrow_back</span></button></section>
+    <section className="mg-status-card" aria-labelledby="mg-status-title"><div className="mg-card-heading"><div><h3 id="mg-status-title">پروژه‌ها بر اساس وضعیت</h3><p>توزیع وضعیت سبد پروژه‌ها</p></div><span className="mg-small-badge">دایره‌ای</span></div><div className="mg-status-body"><div className="mg-status-chart">{summary.totalProjects?<PieDoughnutChart data={chart.filter(item=>item.value>0).map(item=>({name:item.label,value:item.value,color:item.color}))} type="doughnut"/>:<div className="mg-empty-chart"><span className="material-symbols-outlined">donut_large</span><strong>۰</strong><p>هنوز پروژه‌ای ثبت نشده است.</p></div>}</div><div className="mg-status-summary">{chart.map(item=><div key={item.label}><span><i style={{background:item.color}}/>{item.label}</span><strong>{toPersianDigits(item.value)}</strong></div>)}</div></div><button type="button" className="cancel-btn mg-portfolio-link" onClick={()=>onNavigate('portfolio')}>مشاهده سبد پروژه‌ها و اقدامات <span className="material-symbols-outlined" aria-hidden="true">arrow_back</span></button></section>
   </section>;
 }
