@@ -60,6 +60,8 @@ export interface VisibilitySettings {
 export interface ApprovalState {
   isApproved?: boolean;
   isRejected?: boolean;
+  /** Saved but not yet sent for approval. */
+  isDraft?: boolean;
   isPending?: boolean;
   currentApproverId?: string;
   currentStageIndex?: number;
@@ -148,6 +150,7 @@ export interface ProjectRisk {
   isApproved?: boolean;
   isRejected?: boolean;
   currentStageIndex?: number;
+  isDraft?: boolean;
   currentApproverId?: string;
   approvalHistory?: ProjectApprovalRecord[];
   // Risk Response Execution & Verification Workflow fields:
@@ -235,6 +238,7 @@ export interface ProjectStakeholder {
   submittedBy?: string;
   isApproved?: boolean;
   isRejected?: boolean;
+  isDraft?: boolean;
   currentStageIndex?: number;
   currentApproverId?: string;
   approvalHistory?: ProjectApprovalRecord[];
@@ -266,6 +270,7 @@ export interface ProjectStatusUpdate {
   submittedBy?: string;
   isApproved?: boolean;
   isRejected?: boolean;
+  isDraft?: boolean;
   currentStageIndex?: number;
   currentApproverId?: string;
   approvalHistory?: ProjectApprovalRecord[];
@@ -283,6 +288,7 @@ export interface ProjectDocument {
   submittedBy?: string;
   isApproved?: boolean;
   isRejected?: boolean;
+  isDraft?: boolean;
   aiSummary?: string;
   aiRelevance?: string;
   aiRelevanceReason?: string;
@@ -384,6 +390,7 @@ export interface ProjectDelayReason {
   submittedBy?: string;
   isApproved?: boolean;
   isRejected?: boolean;
+  isDraft?: boolean;
   currentStageIndex?: number;
   currentApproverId?: string;
   approvalHistory?: ProjectApprovalRecord[];

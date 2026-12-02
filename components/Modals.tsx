@@ -17,6 +17,19 @@ const renderInPortal = (element: ReactElement): ReactElement => {
         return element;
     return createPortal(element, document.querySelector('[data-creation-modal-root]') || document.body);
 };
+/** A register form has two ways out: save as a draft, or send for approval. The pressed button's value says which. */
+export type SaveMode = 'draft' | 'sent';
+const submitMode = (e: FormEvent): SaveMode =>
+    ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'draft' ? 'draft' : 'sent';
+/** The save buttons of such a form. A draft is possible for a new item and one not yet approved; an approved one is only updated. */
+const saveButtons = (o: { isFa: boolean; canDraft: boolean; className: string; draftClassName: string; plainLabel: string }): ReactElement[] => {
+    const buttons: ReactElement[] = [];
+    if (o.canDraft)
+        buttons.push(React.createElement("button", { key: 'draft', type: 'submit', value: 'draft', className: o.draftClassName }, o.isFa ? 'ذخیره پیش‌نویس' : 'Save draft'));
+    buttons.push(React.createElement("button", { key: 'send', type: 'submit', value: 'sent', className: o.className }, o.canDraft ? (o.isFa ? 'ارسال برای تأیید' : 'Submit for approval') : o.plainLabel));
+    return buttons;
+};
+
 export const InfoModal = ({ title, message, onClose }: {
     title: string;
     message: string;
@@ -399,12 +412,12 @@ export const KanbanTaskModal = ({ isOpen, onClose, onSave, task, teamMembers, sp
 export const RiskModal = ({ isOpen, onClose, onSave, risk, users, isEditing }: {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (risk: ProjectRisk | Omit<ProjectRisk, 'id'>) => void;
+    onSave: (risk: ProjectRisk | Omit<ProjectRisk, 'id'>, mode?: SaveMode) => void;
     risk: ProjectRisk | Omit<ProjectRisk, 'id'> | null;
     users: User[];
     isEditing: boolean;
 }): ReactElement | null => {
-    const { t } = useContext(LocalizationContext);
+    const { t, language } = useContext(LocalizationContext);
     const [formData, setFormData] = useState<Partial<ProjectRisk>>({});
     useEffect(() => {
         if (isOpen) {
@@ -426,7 +439,7 @@ export const RiskModal = ({ isOpen, onClose, onSave, risk, users, isEditing }: {
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
         if (formData.description && formData.responsePlan && formData.assignedTo) {
-            onSave(formData as (ProjectRisk | Omit<ProjectRisk, 'id'>));
+            onSave(formData as (ProjectRisk | Omit<ProjectRisk, 'id'>), submitMode(e));
         }
         else {
             void appAlert(t('fillRiskFields'));
@@ -435,12 +448,12 @@ export const RiskModal = ({ isOpen, onClose, onSave, risk, users, isEditing }: {
     const probabilityOptions: ProjectRisk['probability'][] = ['Low', 'Medium', 'High'];
     const impactOptions: ProjectRisk['impact'][] = ['Low', 'Medium', 'High'];
     const levelTranslations: Record<ProjectRisk['probability'], string> = { Low: t('low'), Medium: t('medium'), High: t('high') };
-    return (React.createElement("div", { className: "modal-overlay", onClick: onClose }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation() }, React.createElement("form", { onSubmit: handleSubmit }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, isEditing ? t('editRisk') : t('addNewRisk')), React.createElement("button", { type: "button", onClick: onClose, className: "modal-close-button" }, React.createElement("span", { className: "material-symbols-outlined" }, "close"))), React.createElement("div", { className: "modal-body" }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-desc" }, t('riskDescription')), React.createElement("textarea", { id: "risk-desc", name: "description", value: formData.description || '', onChange: handleChange, required: true, rows: 3 })), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-prob" }, t('probability')), React.createElement("select", { id: "risk-prob", name: "probability", value: formData.probability, onChange: handleChange }, probabilityOptions.map(p => React.createElement("option", { key: p, value: p }, levelTranslations[p])))), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-impact" }, t('impact')), React.createElement("select", { id: "risk-impact", name: "impact", value: formData.impact, onChange: handleChange }, impactOptions.map(i => React.createElement("option", { key: i, value: i }, levelTranslations[i])))), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-response" }, t('responsePlan')), React.createElement("textarea", { id: "risk-response", name: "responsePlan", value: formData.responsePlan || '', onChange: handleChange, required: true, rows: 3 })), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-assigned" }, t('assignedTo')), React.createElement("select", { id: "risk-assigned", name: "assignedTo", value: formData.assignedTo || '', onChange: handleChange, required: true }, React.createElement("option", { value: "" }, t('selectUser')), users.map(user => React.createElement("option", { key: user.id, value: user.username }, user.username))))), React.createElement("div", { className: "modal-footer" }, React.createElement("button", { type: "submit", className: "save-btn" }, isEditing ? t('updateRisk') : t('addRisk')), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel')))))));
+    return (React.createElement("div", { className: "modal-overlay", onClick: onClose }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation() }, React.createElement("form", { onSubmit: handleSubmit }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, isEditing ? t('editRisk') : t('addNewRisk')), React.createElement("button", { type: "button", onClick: onClose, className: "modal-close-button" }, React.createElement("span", { className: "material-symbols-outlined" }, "close"))), React.createElement("div", { className: "modal-body" }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-desc" }, t('riskDescription')), React.createElement("textarea", { id: "risk-desc", name: "description", value: formData.description || '', onChange: handleChange, required: true, rows: 3 })), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-prob" }, t('probability')), React.createElement("select", { id: "risk-prob", name: "probability", value: formData.probability, onChange: handleChange }, probabilityOptions.map(p => React.createElement("option", { key: p, value: p }, levelTranslations[p])))), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-impact" }, t('impact')), React.createElement("select", { id: "risk-impact", name: "impact", value: formData.impact, onChange: handleChange }, impactOptions.map(i => React.createElement("option", { key: i, value: i }, levelTranslations[i])))), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-response" }, t('responsePlan')), React.createElement("textarea", { id: "risk-response", name: "responsePlan", value: formData.responsePlan || '', onChange: handleChange, required: true, rows: 3 })), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "risk-assigned" }, t('assignedTo')), React.createElement("select", { id: "risk-assigned", name: "assignedTo", value: formData.assignedTo || '', onChange: handleChange, required: true }, React.createElement("option", { value: "" }, t('selectUser')), users.map(user => React.createElement("option", { key: user.id, value: user.username }, user.username))))), React.createElement("div", { className: "modal-footer" }, ...saveButtons({ isFa: language === 'fa', canDraft: !isEditing || !!(risk as ProjectRisk | null)?.isDraft || !!(risk as ProjectRisk | null)?.isRejected, className: "save-btn", draftClassName: "cancel-btn", plainLabel: isEditing ? t('updateRisk') : t('addRisk') }), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel')))))));
 };
 export const StakeholderModal = ({ isOpen, onClose, onSave, stakeholder, isEditing, strategies }: {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (stakeholder: ProjectStakeholder | Omit<ProjectStakeholder, 'id'>) => void;
+    onSave: (stakeholder: ProjectStakeholder | Omit<ProjectStakeholder, 'id'>, mode?: SaveMode) => void;
     stakeholder: ProjectStakeholder | Omit<ProjectStakeholder, 'id'> | null;
     isEditing: boolean;
     /** The project's own wording per quadrant (from the backend); the strategy itself is worded by the backend when the stakeholder is saved. */
@@ -475,6 +488,7 @@ export const StakeholderModal = ({ isOpen, onClose, onSave, stakeholder, isEditi
         });
     };
     const handleSubmit = (e: FormEvent) => {
+        const mode = submitMode(e);
         e.preventDefault();
         if (formData.name && formData.requirements) {
             const p = formData.power || 'High';
@@ -485,7 +499,7 @@ export const StakeholderModal = ({ isOpen, onClose, onSave, stakeholder, isEditi
                 interest: i,
                 strategy: getStakeholderStrategy(p, i, language, strategies)
             };
-            onSave(finalData as (ProjectStakeholder | Omit<ProjectStakeholder, 'id'>));
+            onSave(finalData as (ProjectStakeholder | Omit<ProjectStakeholder, 'id'>), mode);
         }
         else {
             void appAlert(isFa ? 'لطفاً تمامی فیلدهای الزامی ذینفع را تکمیل کنید.' : 'Please fill all required stakeholder fields.');
@@ -494,7 +508,7 @@ export const StakeholderModal = ({ isOpen, onClose, onSave, stakeholder, isEditi
     const currentPower = formData.power || 'High';
     const currentInterest = formData.interest || 'High';
     const computedStrategy = getStakeholderStrategy(currentPower, currentInterest, language, strategies);
-    return (React.createElement("div", { className: "modal-overlay", onClick: onClose }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation(), style: { maxWidth: '600px' } }, React.createElement("form", { onSubmit: handleSubmit }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, isEditing ? (isFa ? 'ویرایش ذینفع' : 'Edit Stakeholder') : (isFa ? 'افزودن ذینفع جدید' : 'Add New Stakeholder')), React.createElement("button", { type: "button", onClick: onClose, className: "modal-close-button" }, React.createElement("span", { className: "material-symbols-outlined" }, "close"))), React.createElement("div", { className: "modal-body" }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "sh-name" }, isFa ? 'نام / عنوان ذینفع:' : 'Stakeholder Name / Title:'), React.createElement("input", { type: "text", id: "sh-name", name: "name", value: formData.name || '', onChange: handleChange, required: true, placeholder: isFa ? 'مثلاً: مدیر ارشد مالی سازمان' : 'e.g. Chief Financial Officer' })), React.createElement("div", { className: "settings-grid-2col", style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' } }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "sh-power" }, isFa ? 'قدرت:' : 'Power:'), React.createElement("select", { id: "sh-power", name: "power", value: currentPower, onChange: handleChange }, React.createElement("option", { value: "High" }, isFa ? 'زیاد' : 'High'), React.createElement("option", { value: "Low" }, isFa ? 'کم' : 'Low'))), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "sh-interest" }, isFa ? 'علاقه:' : 'Interest:'), React.createElement("select", { id: "sh-interest", name: "interest", value: currentInterest, onChange: handleChange }, React.createElement("option", { value: "High" }, isFa ? 'زیاد' : 'High'), React.createElement("option", { value: "Low" }, isFa ? 'کم' : 'Low')))), React.createElement("div", { className: "form-group", style: { backgroundColor: 'var(--bg-secondary, #f8fcfa)', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color, #cbe1d4)' } }, React.createElement("label", { style: { fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-color, #1e3b2a)' } }, isFa ? 'استراتژی برخورد (محاسبه خودکار):' : 'Engagement Strategy (Calculated):'), React.createElement("div", { style: { marginTop: '0.35rem', fontWeight: 700, color: 'var(--primary-color, #02c754)', fontSize: '0.9rem' } }, computedStrategy)), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "sh-reqs" }, isFa ? 'نیازمندی‌ها و الزامات فنی و ارتباطی:' : 'Technical & Communication Requirements:'), React.createElement("textarea", { id: "sh-reqs", name: "requirements", value: formData.requirements || '', onChange: handleChange, required: true, rows: 3, placeholder: isFa ? 'توضیحات مربوط به نحوه گزارش‌دهی، انتظارات فنی و ابزار ارتباطی...' : 'Details about reporting, technical expectations and communication tools...' }))), React.createElement("div", { className: "modal-footer" }, React.createElement("button", { type: "submit", className: "action-button primary" }, t('save')), React.createElement("button", { type: "button", onClick: onClose, className: "action-button secondary" }, t('cancel')))))));
+    return (React.createElement("div", { className: "modal-overlay", onClick: onClose }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation(), style: { maxWidth: '600px' } }, React.createElement("form", { onSubmit: handleSubmit }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, isEditing ? (isFa ? 'ویرایش ذینفع' : 'Edit Stakeholder') : (isFa ? 'افزودن ذینفع جدید' : 'Add New Stakeholder')), React.createElement("button", { type: "button", onClick: onClose, className: "modal-close-button" }, React.createElement("span", { className: "material-symbols-outlined" }, "close"))), React.createElement("div", { className: "modal-body" }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "sh-name" }, isFa ? 'نام / عنوان ذینفع:' : 'Stakeholder Name / Title:'), React.createElement("input", { type: "text", id: "sh-name", name: "name", value: formData.name || '', onChange: handleChange, required: true, placeholder: isFa ? 'مثلاً: مدیر ارشد مالی سازمان' : 'e.g. Chief Financial Officer' })), React.createElement("div", { className: "settings-grid-2col", style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' } }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "sh-power" }, isFa ? 'قدرت:' : 'Power:'), React.createElement("select", { id: "sh-power", name: "power", value: currentPower, onChange: handleChange }, React.createElement("option", { value: "High" }, isFa ? 'زیاد' : 'High'), React.createElement("option", { value: "Low" }, isFa ? 'کم' : 'Low'))), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "sh-interest" }, isFa ? 'علاقه:' : 'Interest:'), React.createElement("select", { id: "sh-interest", name: "interest", value: currentInterest, onChange: handleChange }, React.createElement("option", { value: "High" }, isFa ? 'زیاد' : 'High'), React.createElement("option", { value: "Low" }, isFa ? 'کم' : 'Low')))), React.createElement("div", { className: "form-group", style: { backgroundColor: 'var(--bg-secondary, #f8fcfa)', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border-color, #cbe1d4)' } }, React.createElement("label", { style: { fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-color, #1e3b2a)' } }, isFa ? 'استراتژی برخورد (محاسبه خودکار):' : 'Engagement Strategy (Calculated):'), React.createElement("div", { style: { marginTop: '0.35rem', fontWeight: 700, color: 'var(--primary-color, #02c754)', fontSize: '0.9rem' } }, computedStrategy)), React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "sh-reqs" }, isFa ? 'نیازمندی‌ها و الزامات فنی و ارتباطی:' : 'Technical & Communication Requirements:'), React.createElement("textarea", { id: "sh-reqs", name: "requirements", value: formData.requirements || '', onChange: handleChange, required: true, rows: 3, placeholder: isFa ? 'توضیحات مربوط به نحوه گزارش‌دهی، انتظارات فنی و ابزار ارتباطی...' : 'Details about reporting, technical expectations and communication tools...' }))), React.createElement("div", { className: "modal-footer" }, ...saveButtons({ isFa: language === 'fa', canDraft: !isEditing || !!(stakeholder as ProjectStakeholder | null)?.isDraft || !!(stakeholder as ProjectStakeholder | null)?.isRejected, className: "action-button primary", draftClassName: "action-button secondary", plainLabel: t('save') }), React.createElement("button", { type: "button", onClick: onClose, className: "action-button secondary" }, t('cancel')))))));
 };
 export const ActionModal = ({ initialAction = {}, users = [], calendars = [], projects = [], owningUnits = [], currentUser, onSave, onClose, isProjectLocked = false }: {
     initialAction?: Partial<ActionItem>;
@@ -608,7 +622,7 @@ export const SpecificHolidaysListModal = ({ holidays, onClose }: {
 export const StatusUpdateModal = ({ isOpen, onClose, onSave, statusUpdate }: {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (description: string) => void;
+    onSave: (description: string, mode?: SaveMode) => void;
     statusUpdate: Partial<ProjectStatusUpdate> | null;
 }): ReactElement | null => {
     const { t, language } = useContext(LocalizationContext);
@@ -628,7 +642,7 @@ export const StatusUpdateModal = ({ isOpen, onClose, onSave, statusUpdate }: {
         return null;
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
-        onSave(description);
+        onSave(description, submitMode(e));
     };
     const isEditing = !!(statusUpdate && statusUpdate.id);
     return (React.createElement("div", { className: "modal-overlay", onClick: onClose }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation() }, React.createElement("form", { onSubmit: handleSubmit }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, isEditing ? t('updateStatus') : t('addStatus')), React.createElement("button", { type: "button", onClick: onClose, className: "modal-close-button" }, React.createElement("span", { className: "material-symbols-outlined" }, "close"))), React.createElement("div", { className: "modal-body" }, React.createElement("div", { className: "form-group" }, React.createElement("div", { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' } }, React.createElement("label", { htmlFor: "status-desc", style: { margin: 0, fontWeight: 600 } }, t('description')), null), React.createElement("textarea", {
@@ -639,12 +653,12 @@ export const StatusUpdateModal = ({ isOpen, onClose, onSave, statusUpdate }: {
         rows: 5,
         autoFocus: true,
         placeholder: isFa ? 'گزارش آخرین وضعیت پروژه را وارد کنید یا متن حجیم خود را چسبانده و دکمه خلاصه‌سازی مدیریتی را بزنید...' : 'Enter project status update...'
-    }), summaryNotice && React.createElement("div", { style: { fontSize: '0.78rem', color: '#166534', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '0.35rem 0.6rem', borderRadius: '4px', marginTop: '0.4rem' } }, summaryNotice))), React.createElement("div", { className: "modal-footer" }, React.createElement("button", { type: "submit", className: "save-btn" }, isEditing ? t('update') : t('add')), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel')))))));
+    }), summaryNotice && React.createElement("div", { style: { fontSize: '0.78rem', color: '#166534', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '0.35rem 0.6rem', borderRadius: '4px', marginTop: '0.4rem' } }, summaryNotice))), React.createElement("div", { className: "modal-footer" }, ...saveButtons({ isFa: language === 'fa', canDraft: !isEditing || !!(statusUpdate as { isDraft?: boolean } | null)?.isDraft || !!(statusUpdate as { isRejected?: boolean } | null)?.isRejected, className: "save-btn", draftClassName: "cancel-btn", plainLabel: isEditing ? t('update') : t('add') }), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel')))))));
 };
 export const DelayReasonModal = ({ isOpen, onClose, onSave, delayReason, activities = [] }: {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (description: string, activityId?: string) => void;
+    onSave: (description: string, activityId?: string, mode?: SaveMode) => void;
     delayReason: Partial<ProjectDelayReason> | null;
     activities?: { id: string; name: string }[];
 }): ReactElement | null => {
@@ -668,7 +682,7 @@ export const DelayReasonModal = ({ isOpen, onClose, onSave, delayReason, activit
         return null;
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
-        onSave(description, activityId || undefined);
+        onSave(description, activityId || undefined, submitMode(e));
     };
     const isEditing = !!(delayReason && delayReason.id);
     return (React.createElement("div", { className: "modal-overlay", onClick: onClose }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation() }, React.createElement("form", { onSubmit: handleSubmit }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, isEditing
@@ -681,9 +695,9 @@ export const DelayReasonModal = ({ isOpen, onClose, onSave, delayReason, activit
         rows: 5,
         autoFocus: true,
         placeholder: isFa ? 'شرح یا علت تاخیر پروژه را وارد کنید یا متن مفصل را چسبانده و دکمه خلاصه‌سازی مدیریتی را بزنید...' : 'Enter delay reason...'
-    }), summaryNotice && React.createElement("div", { style: { fontSize: '0.78rem', color: '#166534', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '0.35rem 0.6rem', borderRadius: '4px', marginTop: '0.4rem' } }, summaryNotice)), activities.length > 0 && React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "delay-activity" }, isFa ? 'فعالیت مرتبط (اختیاری)' : 'Related activity (optional)'), React.createElement("select", { id: "delay-activity", value: activityId, onChange: (e: ChangeEvent<HTMLSelectElement>) => setActivityId(e.target.value) }, React.createElement("option", { value: "" }, isFa ? '— کل پروژه —' : '— Whole project —'), activities.map(a => React.createElement("option", { key: a.id, value: a.id }, a.name))))), React.createElement("div", { className: "modal-footer" }, React.createElement("button", { type: "submit", className: "save-btn" }, isEditing ? t('update') : t('add')), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel')))))));
+    }), summaryNotice && React.createElement("div", { style: { fontSize: '0.78rem', color: '#166534', backgroundColor: '#f0fdf4', border: '1px solid #bbf7d0', padding: '0.35rem 0.6rem', borderRadius: '4px', marginTop: '0.4rem' } }, summaryNotice)), activities.length > 0 && React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "delay-activity" }, isFa ? 'فعالیت مرتبط (اختیاری)' : 'Related activity (optional)'), React.createElement("select", { id: "delay-activity", value: activityId, onChange: (e: ChangeEvent<HTMLSelectElement>) => setActivityId(e.target.value) }, React.createElement("option", { value: "" }, isFa ? '— کل پروژه —' : '— Whole project —'), activities.map(a => React.createElement("option", { key: a.id, value: a.id }, a.name))))), React.createElement("div", { className: "modal-footer" }, ...saveButtons({ isFa: language === 'fa', canDraft: !isEditing || !!(delayReason as { isDraft?: boolean } | null)?.isDraft || !!(delayReason as { isRejected?: boolean } | null)?.isRejected, className: "save-btn", draftClassName: "cancel-btn", plainLabel: isEditing ? t('update') : t('add') }), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel')))))));
 };
-export const DocumentModal = ({ isOpen, onClose, onSave }: { isOpen: boolean; onClose: () => void; onSave: (doc: Omit<ProjectDocument, 'id'>, file: File | null) => void; project?: Project }): ReactElement | null => {
+export const DocumentModal = ({ isOpen, onClose, onSave }: { isOpen: boolean; onClose: () => void; onSave: (doc: Omit<ProjectDocument, 'id'>, file: File | null, mode?: SaveMode) => void; project?: Project }): ReactElement | null => {
  const { t, language } = useContext(LocalizationContext);
  const [description,setDescription]=useState('');
  const [type,setType]=useState<ProjectDocument['type']>('Report');
@@ -701,7 +715,7 @@ export const DocumentModal = ({ isOpen, onClose, onSave }: { isOpen: boolean; on
  },[isOpen]);
  if(!isOpen) return null;
  const labels: Record<ProjectDocument['type'],TranslationKey>={Report:'report',Letter:'letter','Meeting Minutes':'meetingMinutes',Other:'other'};
- function submit(e:FormEvent){e.preventDefault();if(!file&&!description.trim())return;onSave({name:file?.name||description.slice(0,30),description,type,date},file);onClose();}
+ function submit(e:FormEvent){e.preventDefault();if(!file&&!description.trim())return;onSave({name:file?.name||description.slice(0,30),description,type,date},file,submitMode(e));onClose();}
  return <dialog ref={dialogRef} className="document-dialog" dir={language==='fa'?'rtl':'ltr'} aria-labelledby="document-dialog-title" onCancel={e=>{e.preventDefault();onClose();}}>
  <form onSubmit={submit} className="document-dialog-form">
    <div className="document-dialog-header"><span className="document-dialog-icon material-symbols-outlined" aria-hidden="true">upload_file</span><div><h3 id="document-dialog-title">{t('addDocument')}</h3><p>{language==='fa'?'ثبت مشخصات و توضیحات سند پروژه':'Add project document details'}</p></div><button type="button" onClick={onClose} className="document-dialog-close" aria-label={language==='fa'?'بستن فرم سند':'Close document form'} autoFocus><span className="material-symbols-outlined" aria-hidden="true">close</span></button></div>
@@ -711,7 +725,7 @@ export const DocumentModal = ({ isOpen, onClose, onSave }: { isOpen: boolean; on
      <div className="form-group"><label htmlFor="doc-file">{t('docFile')}</label><div className="document-file-picker"><span className="document-file-button"><span className="material-symbols-outlined" aria-hidden="true">attach_file</span>{language==='fa'?'انتخاب فایل':'Choose file'}</span><span className="document-file-name" title={file?.name}>{file?.name||(language==='fa'?'فایلی انتخاب نشده است':'No file selected')}</span><input id="doc-file" type="file" onChange={e=>setFile(e.target.files?.[0]||null)}/></div></div>
      <div className="form-group"><label htmlFor="doc-desc">{t('docDescription')} *</label><textarea id="doc-desc" value={description} onChange={e=>setDescription(e.target.value)} required rows={4} placeholder={language==='fa'?'توضیح مختصری درباره سند وارد کنید…':'Enter document description…'}/></div>
    </div>
-   <div className="document-dialog-footer"><button type="submit" className="save-btn"><span className="material-symbols-outlined" aria-hidden="true">add</span>{t('add')}</button><button type="button" onClick={onClose} className="cancel-btn">{t('cancel')}</button></div>
+   <div className="document-dialog-footer"><button type="submit" value="draft" className="cancel-btn">{language==='fa'?'ذخیره پیش‌نویس':'Save draft'}</button><button type="submit" value="sent" className="save-btn"><span className="material-symbols-outlined" aria-hidden="true">send</span>{language==='fa'?'ارسال برای تأیید':'Submit for approval'}</button><button type="button" onClick={onClose} className="cancel-btn">{t('cancel')}</button></div>
  </form></dialog>;
 };
 

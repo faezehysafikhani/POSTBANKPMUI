@@ -43,7 +43,7 @@ const level = (value: string): 'Low' | 'Medium' | 'High' => (value === 'low' ? '
 const levelWord = (value: string | undefined): string => (value ?? 'Medium').toLowerCase();
 const day = (iso: string) => iso.slice(0, 10);
 
-type Approval = Pick<ProjectRisk, 'isApproved' | 'isRejected' | 'currentStageIndex' | 'currentApproverId' | 'approvalHistory'>;
+type Approval = Pick<ProjectRisk, 'isApproved' | 'isRejected' | 'isDraft' | 'currentStageIndex' | 'currentApproverId' | 'approvalHistory'>;
 
 export function approvalOf(status: number, instance: BackendInstance | undefined, people: People): Approval {
   const history: ProjectApprovalRecord[] = (instance?.decisions ?? [])
@@ -61,6 +61,7 @@ export function approvalOf(status: number, instance: BackendInstance | undefined
   return {
     isApproved: status === BackendApprovalStatus.Approved,
     isRejected: status === BackendApprovalStatus.Rejected,
+    isDraft: status === BackendApprovalStatus.NotSubmitted,
     currentStageIndex: instance ? Math.max(0, instance.currentStepOrder - 1) : 0,
     currentApproverId: inProgress ? instance?.currentApproverUserId ?? undefined : undefined,
     approvalHistory: history

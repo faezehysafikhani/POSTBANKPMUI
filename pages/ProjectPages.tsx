@@ -17,6 +17,7 @@ import { getRuntimeUnitTree } from '../services/backend/runtimeDirectory';
 import { projectErrorText } from '../services/backend/errors';
 import { pickCalendar, getISODateString, getISODateTimeString, enrichProjectWithProgress, calculateScheduleTreeAndProgress, formatDate, toPersianDigits, getUnitLevel1And2, exportDashboardToLandscapePdf, isActiveProject } from '../utils';
 import { OrgChartModal, ProjectHistoryModal, ActionHistoryModal, RiskModal, StakeholderModal, StatusUpdateModal, DelayReasonModal, DocumentModal } from '../components/Modals';
+import type { SaveMode } from '../components/Modals';
 import { ProjectTeamTab, ProjectRisksTab, ProjectStakeholdersTab, ProjectStatusTab, ProjectDelayReasonsTab, ProjectDocumentsTab, ProjectScheduleTab, ProjectKanbanTab, ProjectActionsTab, ProjectSettingsTab, ProjectSprintsTab, ProjectContractsTab, ProjectInvoicesTab } from '../components/ProjectTabs';
 import { ProjectCharterForm } from '../components/Forms';
 import { PerformanceIndicator, ProgressBar } from '../components/Indicators';
@@ -263,8 +264,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     };
     const decide = (kind: RegisterKind) => (itemId: string, approve: boolean, comment?: string) => runChange(projectId => registers.decide(kind, projectId, itemId, approve, comment));
     // Risks
-    const handleSaveRisk = async (riskData: ProjectRisk | Omit<ProjectRisk, 'id'>) => {
-        if (await runChange(projectId => registers.saveRisk(projectId, riskData))) {
+    const handleSaveRisk = async (riskData: ProjectRisk | Omit<ProjectRisk, 'id'>, mode: SaveMode = 'sent') => {
+        if (await runChange(projectId => registers.saveRisk(projectId, riskData, mode))) {
             setIsRiskModalOpen(false);
             setEditingRisk(null);
         }
@@ -277,6 +278,12 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         if (await appConfirm(t('confirmRiskDelete')))
             void runChange(projectId => registers.deleteRisk(projectId, riskId));
     };
+    // A saved draft is sent for approval from its row.
+    const handleSubmitRisk = (id: string) => void runChange(projectId => registers.submitRisk(projectId, id));
+    const handleSubmitStakeholder = (id: string) => void runChange(projectId => registers.submitStakeholder(projectId, id));
+    const handleSubmitStatus = (id: string) => void runChange(projectId => registers.submitStatusUpdate(projectId, id));
+    const handleSubmitDelay = (id: string) => void runChange(projectId => registers.submitDelayReason(projectId, id));
+    const handleSubmitDocument = (id: string) => void runChange(projectId => registers.submitDocument(projectId, id));
     const handleApproveRisk = (riskId: string, comment?: string) => void decide('risk')(riskId, true, comment);
     const handleRejectRisk = (riskId: string, comment?: string) => void decide('risk')(riskId, false, comment);
     /** Applies a whole list of risks (the AI suggestions): what is new is created, what is missing is deleted. */
@@ -293,8 +300,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         }
     };
     // Stakeholders
-    const handleSaveStakeholder = async (stakeholderData: ProjectStakeholder | Omit<ProjectStakeholder, 'id'>) => {
-        if (await runChange(projectId => registers.saveStakeholder(projectId, stakeholderData))) {
+    const handleSaveStakeholder = async (stakeholderData: ProjectStakeholder | Omit<ProjectStakeholder, 'id'>, mode: SaveMode = 'sent') => {
+        if (await runChange(projectId => registers.saveStakeholder(projectId, stakeholderData, mode))) {
             setIsStakeholderModalOpen(false);
             setEditingStakeholder(null);
         }
@@ -323,14 +330,14 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         }
     };
     // Status updates
-    const handleSaveStatus = async (description: string) => {
+    const handleSaveStatus = async (description: string, mode: SaveMode = 'sent') => {
         if (!description.trim())
             return;
         // The planned / actual progress that go with a report are what this screen shows today; the backend will work them out itself
         // when the schedule is connected (a later phase).
         const shown = enrichProjectWithProgress(projectData as Project, calendars);
         const progress = { planned: shown.plannedProgress, actual: shown.actualProgress };
-        if (await runChange(projectId => registers.saveStatusUpdate(projectId, description.trim(), progress, editingStatus?.id))) {
+        if (await runChange(projectId => registers.saveStatusUpdate(projectId, description.trim(), progress, editingStatus?.id, mode))) {
             setIsStatusModalOpen(false);
             setEditingStatus(null);
         }
@@ -346,10 +353,10 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const handleApproveStatus = (id: string, comment?: string) => void decide('status')(id, true, comment);
     const handleRejectStatus = (id: string, comment?: string) => void decide('status')(id, false, comment);
     // Delay reasons
-    const handleSaveDelay = async (description: string, activityId?: string) => {
+    const handleSaveDelay = async (description: string, activityId?: string, mode: SaveMode = 'sent') => {
         if (!description.trim())
             return;
-        if (await runChange(projectId => registers.saveDelayReason(projectId, description.trim(), editingDelay?.id, activityId))) {
+        if (await runChange(projectId => registers.saveDelayReason(projectId, description.trim(), editingDelay?.id, activityId, mode))) {
             setIsDelayModalOpen(false);
             setEditingDelay(null);
         }
@@ -366,12 +373,12 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const handleApproveDelay = (id: string, comment?: string) => void decide('delay')(id, true, comment);
     const handleRejectDelay = (id: string, comment?: string) => void decide('delay')(id, false, comment);
     // Documents
-    const handleSaveDocument = async (doc: Omit<ProjectDocument, 'id'>, file: File | null) => {
+    const handleSaveDocument = async (doc: Omit<ProjectDocument, 'id'>, file: File | null, mode: SaveMode = 'sent') => {
         if (!file) {
             setInfoModal({ title: t('error'), message: t('selectFileAndDesc') });
             return;
         }
-        if (await runChange(projectId => registers.uploadDocument(projectId, doc, file)))
+        if (await runChange(projectId => registers.uploadDocument(projectId, doc, file, mode)))
             setIsDocModalOpen(false);
     };
     const handleEditDocument = (doc: ProjectDocument) => {
@@ -506,6 +513,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onDelete: handleDeleteRisk,
                     isPMOrAdmin: isPMOrOwnerOrAdmin,
                     onApprove: handleApproveRisk,
+                    onSubmit: handleSubmitRisk,
                     onReject: handleRejectRisk,
                     currentUserId: currentUser?.id,
                     onSaveAction: onSaveAction,
@@ -525,6 +533,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onDelete: handleDeleteStakeholder,
                     isPMOrAdmin: isPMOrOwnerOrAdmin,
                     onApprove: handleApproveStakeholder,
+                    onSubmit: handleSubmitStakeholder,
                     onReject: handleRejectStakeholder,
                     currentUserId: currentUser?.id,
                     onSaveAction: onSaveAction,
@@ -542,6 +551,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onDelete: handleDeleteStatus,
                     isPMOrAdmin: isPMOrOwnerOrAdmin,
                     onApprove: handleApproveStatus,
+                    onSubmit: handleSubmitStatus,
                     onReject: handleRejectStatus,
                     currentUserId: currentUser?.id
                 });
@@ -554,6 +564,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onDelete: handleDeleteDelay,
                     isPMOrAdmin: isPMOrOwnerOrAdmin,
                     onApprove: handleApproveDelay,
+                    onSubmit: handleSubmitDelay,
                     onReject: handleRejectDelay,
                     currentUserId: currentUser?.id
                 });
@@ -576,6 +587,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onDelete: handleDeleteDocument,
                     isPMOrAdmin: isPMOrOwnerOrAdmin,
                     onApprove: handleApproveDocument,
+                    onSubmit: handleSubmitDocument,
                     onReject: handleRejectDocument,
                     currentUserId: currentUser?.id
                 });

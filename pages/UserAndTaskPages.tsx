@@ -793,7 +793,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         projects.forEach(p => {
             // Risks
             (p.risks || []).forEach(r => {
-                if (!r.isApproved && !r.isRejected) {
+                if (!r.isApproved && !r.isRejected && !(r as any).isDraft) {
                     if (mine(r.id)) {
                         const submitter = users.find(u => u.id === r.submittedBy);
                         list.push({
@@ -825,7 +825,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             });
             // Stakeholders
             (p.stakeholders || []).forEach(sh => {
-                if (!sh.isApproved && !sh.isRejected) {
+                if (!sh.isApproved && !sh.isRejected && !(sh as any).isDraft) {
                     if (mine(sh.id)) {
                         const submitter = users.find(u => u.id === sh.submittedBy);
                         list.push({
@@ -842,7 +842,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             });
             // Status Updates
             (p.statusUpdates || []).forEach(s => {
-                if (!s.isApproved && !s.isRejected) {
+                if (!s.isApproved && !s.isRejected && !(s as any).isDraft) {
                     if (mine(s.id)) {
                         const submitter = users.find(u => u.id === s.submittedBy);
                         list.push({
@@ -859,7 +859,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             });
             // Delay Reasons
             (p.delayReasons || []).forEach(d => {
-                if (!d.isApproved && !d.isRejected) {
+                if (!d.isApproved && !d.isRejected && !(d as any).isDraft) {
                     if (mine(d.id)) {
                         const submitter = users.find(u => u.id === d.submittedBy);
                         list.push({
@@ -876,7 +876,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             });
             // Documents
             (p.documents || []).forEach(doc => {
-                if (!doc.isApproved && !doc.isRejected) {
+                if (!doc.isApproved && !doc.isRejected && !(doc as any).isDraft) {
                     if (mine(doc.id)) {
                         const submitter = users.find(u => u.id === doc.submittedBy);
                         list.push({

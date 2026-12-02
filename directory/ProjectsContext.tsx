@@ -90,7 +90,9 @@ interface ProjectsState extends PlanningOps, ContractOps {
 
   // ---- registers (phase 3): every write goes to the backend, then that project's registers are read back ----
   /** Creates (no id) or updates a risk; a new risk is sent for approval, as is an edited one that had been rejected. */
-  saveRisk: (projectId: string, risk: ProjectRisk | Omit<ProjectRisk, 'id'>) => Promise<ProjectOutcome>;
+  /** `draft` only saves (a new item stays a draft); `sent` (the default) also sends it for approval. */
+  saveRisk: (projectId: string, risk: ProjectRisk | Omit<ProjectRisk, 'id'>, mode?: SaveMode) => Promise<ProjectOutcome>;
+  submitRisk: (projectId: string, id: string) => Promise<ProjectOutcome>;
   deleteRisk: (projectId: string, id: string) => Promise<ProjectOutcome>;
   /** The execution state of a risk's response plan, set directly (no verification). */
   setRiskResponseStatus: (projectId: string, id: string, status: WorkStatus) => Promise<ProjectOutcome>;
@@ -98,17 +100,21 @@ interface ProjectsState extends PlanningOps, ContractOps {
   submitRiskResponse: (projectId: string, riskId: string, status: WorkStatus, comment: string) => Promise<ProjectOutcome>;
   saveRiskDefinitions: (projectId: string, definitions: RiskProbabilityImpactDefinitions) => Promise<ProjectOutcome>;
   saveRiskMatrixColors: (projectId: string, colors: Record<string, 'red' | 'yellow' | 'green'>) => Promise<ProjectOutcome>;
-  saveStakeholder: (projectId: string, stakeholder: ProjectStakeholder | Omit<ProjectStakeholder, 'id'>) => Promise<ProjectOutcome>;
+  saveStakeholder: (projectId: string, stakeholder: ProjectStakeholder | Omit<ProjectStakeholder, 'id'>, mode?: SaveMode) => Promise<ProjectOutcome>;
+  submitStakeholder: (projectId: string, id: string) => Promise<ProjectOutcome>;
   deleteStakeholder: (projectId: string, id: string) => Promise<ProjectOutcome>;
   saveStakeholderStrategies: (projectId: string, strategies: StakeholderStrategies) => Promise<ProjectOutcome>;
   /** The progress numbers are what the screen shows today; the backend will compute them itself once the schedule is connected. */
-  saveStatusUpdate: (projectId: string, description: string, progress: { planned: number; actual: number }, id?: string) => Promise<ProjectOutcome>;
+  saveStatusUpdate: (projectId: string, description: string, progress: { planned: number; actual: number }, id?: string, mode?: SaveMode) => Promise<ProjectOutcome>;
+  submitStatusUpdate: (projectId: string, id: string) => Promise<ProjectOutcome>;
   deleteStatusUpdate: (projectId: string, id: string) => Promise<ProjectOutcome>;
-  saveDelayReason: (projectId: string, description: string, id?: string, activityId?: string) => Promise<ProjectOutcome>;
+  saveDelayReason: (projectId: string, description: string, id?: string, activityId?: string, mode?: SaveMode) => Promise<ProjectOutcome>;
+  submitDelayReason: (projectId: string, id: string) => Promise<ProjectOutcome>;
   deleteDelayReason: (projectId: string, id: string) => Promise<ProjectOutcome>;
   uploadDocument: (
-    projectId: string, document: Pick<ProjectDocument, 'description' | 'type' | 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>, file: File
+    projectId: string, document: Pick<ProjectDocument, 'description' | 'type' | 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>, file: File, mode?: SaveMode
   ) => Promise<ProjectOutcome>;
+  submitDocument: (projectId: string, id: string) => Promise<ProjectOutcome>;
   /** Keeps the AI notes of a document (not stored by the backend) on the document. */
   setDocumentNotes: (projectId: string, id: string, notes: Pick<ProjectDocument, 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>) => void;
   deleteDocument: (projectId: string, id: string) => Promise<ProjectOutcome>;
@@ -121,6 +127,9 @@ interface ProjectsState extends PlanningOps, ContractOps {
   /** Approves or rejects a register item at the step the backend's workflow is on; the backend checks that the caller may. */
   decide: (kind: RegisterKind, projectId: string, itemId: string, approve: boolean, comment?: string) => Promise<ProjectOutcome>;
 }
+
+/** How a register item is saved: only as a draft, or also sent for approval. */
+export type SaveMode = 'draft' | 'sent';
 
 const ProjectsContext = React.createContext<ProjectsState>(null as unknown as ProjectsState);
 
@@ -624,26 +633,29 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   const createAndSubmit = React.useCallback(async (
     projectId: string,
     create: () => Promise<{ ok: boolean; value?: { id: string }; error?: { message: string; code: string } }>,
-    submit: (id: string) => Promise<{ ok: boolean; error?: { message: string; code: string } }>
+    submit: (id: string) => Promise<{ ok: boolean; error?: { message: string; code: string } }>,
+    mode: SaveMode = 'sent'
   ): Promise<ProjectOutcome> => {
     const created = await create();
     if (!created.ok || !created.value) return settle(projectId, created);
-    return settle(projectId, await submit(created.value.id));
+    // A draft stays as saved; the item is sent later, from its row or the tab's footer.
+    return settle(projectId, mode === 'draft' ? created : await submit(created.value.id));
   }, [settle]);
 
   const registerOps = React.useMemo(() => {
     const tenant = () => tenantId ?? '';
     const existing = (projectId: string) => projects.find(p => p.id === projectId);
     const ops = {
-      saveRisk: async (projectId: string, risk: ProjectRisk | Omit<ProjectRisk, 'id'>): Promise<ProjectOutcome> => {
+      saveRisk: async (projectId: string, risk: ProjectRisk | Omit<ProjectRisk, 'id'>, mode: SaveMode = 'sent'): Promise<ProjectOutcome> => {
         if (!tenantId) return fail();
         const body = toRiskBody(risk, people);
-        if (!('id' in risk)) return createAndSubmit(projectId, () => risksApi.create(tenant(), projectId, body), risksApi.submit);
+        if (!('id' in risk)) return createAndSubmit(projectId, () => risksApi.create(tenant(), projectId, body), risksApi.submit, mode);
         const before = existing(projectId)?.risks.find(r => r.id === risk.id);
         const updated = await risksApi.update(risk.id, body);
         if (!updated.ok) return settle(projectId, updated);
-        return settle(projectId, before?.isRejected ? await risksApi.submit(risk.id) : updated);
+        return settle(projectId, mode === 'sent' && (before?.isRejected || before?.isDraft) ? await risksApi.submit(risk.id) : updated);
       },
+      submitRisk: async (projectId: string, id: string) => settle(projectId, await risksApi.submit(id)),
       deleteRisk: async (projectId: string, id: string) => settle(projectId, await risksApi.remove(id)),
       setRiskResponseStatus: async (projectId: string, id: string, status: WorkStatus) =>
         settle(projectId, await risksApi.setResponseStatus(id, backendResponseStatusOf(status))),
@@ -654,15 +666,16 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       saveRiskMatrixColors: async (projectId: string, colors: Record<string, 'red' | 'yellow' | 'green'>) =>
         settle(projectId, await risksApi.saveSettings(tenant(), projectId, null, toRiskColorsBody(colors))),
 
-      saveStakeholder: async (projectId: string, stakeholder: ProjectStakeholder | Omit<ProjectStakeholder, 'id'>): Promise<ProjectOutcome> => {
+      saveStakeholder: async (projectId: string, stakeholder: ProjectStakeholder | Omit<ProjectStakeholder, 'id'>, mode: SaveMode = 'sent'): Promise<ProjectOutcome> => {
         if (!tenantId) return fail();
         const body = toStakeholderBody(stakeholder);
-        if (!('id' in stakeholder)) return createAndSubmit(projectId, () => stakeholdersApi.create(tenant(), projectId, body), stakeholdersApi.submit);
+        if (!('id' in stakeholder)) return createAndSubmit(projectId, () => stakeholdersApi.create(tenant(), projectId, body), stakeholdersApi.submit, mode);
         const before = existing(projectId)?.stakeholders?.find(s => s.id === stakeholder.id);
         const updated = await stakeholdersApi.update(stakeholder.id, body);
         if (!updated.ok) return settle(projectId, updated);
-        return settle(projectId, before?.isRejected ? await stakeholdersApi.submit(stakeholder.id) : updated);
+        return settle(projectId, mode === 'sent' && (before?.isRejected || before?.isDraft) ? await stakeholdersApi.submit(stakeholder.id) : updated);
       },
+      submitStakeholder: async (projectId: string, id: string) => settle(projectId, await stakeholdersApi.submit(id)),
       deleteStakeholder: async (projectId: string, id: string) => settle(projectId, await stakeholdersApi.remove(id)),
       saveStakeholderStrategies: async (projectId: string, strategies: StakeholderStrategies) =>
         settle(projectId, await stakeholdersApi.saveSettings(tenant(), projectId, {
@@ -672,34 +685,36 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
           monitor: strategies.lowPower_lowInterest
         })),
 
-      saveStatusUpdate: async (projectId: string, description: string, progress: { planned: number; actual: number }, id?: string): Promise<ProjectOutcome> => {
+      saveStatusUpdate: async (projectId: string, description: string, progress: { planned: number; actual: number }, id?: string, mode: SaveMode = 'sent'): Promise<ProjectOutcome> => {
         if (!tenantId) return fail();
         const round = (value: number) => Math.round(Math.max(0, Math.min(100, value || 0)) * 100) / 100;
         if (!id) {
           const today = new Date().toISOString().slice(0, 10);
           return createAndSubmit(
-            projectId, () => statusUpdatesApi.create(tenant(), projectId, description, today, round(progress.planned), round(progress.actual)), statusUpdatesApi.submit);
+            projectId, () => statusUpdatesApi.create(tenant(), projectId, description, today, round(progress.planned), round(progress.actual)), statusUpdatesApi.submit, mode);
         }
         const before = existing(projectId)?.statusUpdates.find(u => u.id === id);
         const updated = await statusUpdatesApi.update(id, description, round(progress.planned), round(progress.actual));
         if (!updated.ok) return settle(projectId, updated);
-        return settle(projectId, before?.isRejected ? await statusUpdatesApi.submit(id) : updated);
+        return settle(projectId, mode === 'sent' && (before?.isRejected || before?.isDraft) ? await statusUpdatesApi.submit(id) : updated);
       },
+      submitStatusUpdate: async (projectId: string, id: string) => settle(projectId, await statusUpdatesApi.submit(id)),
       deleteStatusUpdate: async (projectId: string, id: string) => settle(projectId, await statusUpdatesApi.remove(id)),
 
-      saveDelayReason: async (projectId: string, description: string, id?: string, activityId?: string): Promise<ProjectOutcome> => {
+      saveDelayReason: async (projectId: string, description: string, id?: string, activityId?: string, mode: SaveMode = 'sent'): Promise<ProjectOutcome> => {
         if (!tenantId) return fail();
         const today = new Date().toISOString().slice(0, 10);
-        if (!id) return createAndSubmit(projectId, () => delayReasonsApi.create(tenant(), projectId, description, today, activityId ?? null), delayReasonsApi.submit);
+        if (!id) return createAndSubmit(projectId, () => delayReasonsApi.create(tenant(), projectId, description, today, activityId ?? null), delayReasonsApi.submit, mode);
         const before = existing(projectId)?.delayReasons?.find(d => d.id === id);
         const updated = await delayReasonsApi.update(id, description, before?.date ?? today, OTHER_ROOT_CAUSE, activityId ?? null);
         if (!updated.ok) return settle(projectId, updated);
-        return settle(projectId, before?.isRejected ? await delayReasonsApi.submit(id) : updated);
+        return settle(projectId, mode === 'sent' && (before?.isRejected || before?.isDraft) ? await delayReasonsApi.submit(id) : updated);
       },
+      submitDelayReason: async (projectId: string, id: string) => settle(projectId, await delayReasonsApi.submit(id)),
       deleteDelayReason: async (projectId: string, id: string) => settle(projectId, await delayReasonsApi.remove(id)),
 
       uploadDocument: async (
-        projectId: string, document: Pick<ProjectDocument, 'description' | 'type' | 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>, file: File
+        projectId: string, document: Pick<ProjectDocument, 'description' | 'type' | 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>, file: File, mode: SaveMode = 'sent'
       ) => createAndSubmit(
         projectId,
         async () => {
@@ -710,7 +725,9 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
           }
           return uploaded;
         },
-        documentsApi.submit),
+        documentsApi.submit,
+        mode),
+      submitDocument: async (projectId: string, id: string) => settle(projectId, await documentsApi.submit(id)),
       setDocumentNotes: (projectId: string, id: string, notes: Pick<ProjectDocument, 'aiSummary' | 'aiRelevance' | 'aiRelevanceReason'>) => {
         rememberDocumentNotes(id, notes);
         setProjects(prev => prev.map(p => (p.id !== projectId ? p : { ...p, documents: p.documents.map(d => (d.id === id ? { ...d, ...notes } : d)) })));
