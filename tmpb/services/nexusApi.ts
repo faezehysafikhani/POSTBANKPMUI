@@ -2189,6 +2189,8 @@ export interface PermissionInfo {
   name: string;
   module: string;
   description: string;
+  /** "Project": decided per project by the person's project role, not given by a post (absent on older servers). */
+  scope?: string;
 }
 
 /** Every permission this product manages, grouped by module (permissions.view). */

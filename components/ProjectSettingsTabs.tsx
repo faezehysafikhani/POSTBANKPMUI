@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { GitPullRequest, Eye, CalendarDays, Table2 } from 'lucide-react';
+import { GitPullRequest, Eye, CalendarDays, Table2, ShieldCheck } from 'lucide-react';
 import { PillTabs, type TabItem } from '../tmpb/components/admin/AdminUi';
 import { SettingsPage as ProjectSettingsPage } from '../pages/CorePages';
 import { CalendarManagementPage, ReferenceTablesPage } from '../pages/AdvancedPages';
 import type { Calendar } from '../types';
+import { ProjectRoleTemplatesPanel } from './projectAccess/ProjectRoleTemplatesPanel';
 import { useDirectory } from '../directory/DirectoryContext';
 
-export type ProjectSettingsTab = 'workflow' | 'visibility' | 'calendar' | 'tables';
+export type ProjectSettingsTab = 'workflow' | 'visibility' | 'access' | 'calendar' | 'tables';
 
 // The calendar editor is a page of its own; coming back from it must land on the calendar tab again.
 let pendingTab: ProjectSettingsTab | null = null;
@@ -25,6 +26,7 @@ type Props = {
 const TABS: TabItem<ProjectSettingsTab>[] = [
   { id: 'workflow', label: 'گردش کار و تاییدات', icon: GitPullRequest },
   { id: 'visibility', label: 'سطح مشاهده', icon: Eye },
+  { id: 'access', label: 'دسترسی نقش‌های پروژه', icon: ShieldCheck },
   { id: 'calendar', label: 'تقویم کاری', icon: CalendarDays },
   { id: 'tables', label: 'جداول پایه', icon: Table2 },
 ];
@@ -49,6 +51,7 @@ export function ProjectSettingsTabs({ workflow, calendars, onDeleteCalendar, pro
       <div className="pm-embedded">
         {tab === 'workflow' && <ProjectSettingsPage {...workflow} only="workflow" />}
         {tab === 'visibility' && <ProjectSettingsPage {...workflow} only="visibility" />}
+        {tab === 'access' && <ProjectRoleTemplatesPanel />}
         {tab === 'calendar' && <CalendarManagementPage calendars={calendars} onNavigate={onNavigate} onDelete={onDeleteCalendar} />}
         {tab === 'tables' && <ReferenceTablesPage projectStatuses={projectStatuses} onNavigate={onNavigate} />}
       </div>

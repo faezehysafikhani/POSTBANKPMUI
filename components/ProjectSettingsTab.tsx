@@ -10,6 +10,8 @@ import { formatDate, toPersianDigits } from '../utils';
 import { DynamicWorkflowSettingsEditor } from './DynamicWorkflowSettingsEditor';
 import { emptyWorkflowSettings, TABS_OF_ENTITY, useGovernance } from '../directory/GovernanceContext';
 
+import { ProjectAccessPanel } from './projectAccess/ProjectAccessPanel';
+
 export const ProjectSettingsTab = ({
     project,
     calendar,
@@ -740,6 +742,8 @@ export const ProjectSettingsTab = ({
                     )
                 )
             )
-        )
+        ),
+        // What each project role may do in this project (shown only where project roles are on).
+        !isReadOnly && React.createElement(ProjectAccessPanel, { projectId: project.id })
     );
 };
