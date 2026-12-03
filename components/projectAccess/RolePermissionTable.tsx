@@ -7,6 +7,8 @@ export interface RoleColumn {
   title: string;
   /** Whether the permission is held by the role (as edited). */
   held: (permission: string) => boolean;
+  /** False where the role has no cell for the permission (shown as a dash). */
+  applies?: (permission: string) => boolean;
   /** Set when the cell differs from the organisation's default (shown as a marker). */
   differs?: (permission: string) => boolean;
 }
@@ -45,6 +47,9 @@ export const RolePermissionTable: React.FC<{
                   <td className="py-1.5 px-3 text-slate-700">{permission.description}</td>
                   {roles.map(role => {
                     const differs = role.differs?.(permission.name) ?? false;
+                    if (role.applies && !role.applies(permission.name)) {
+                      return <td key={role.key} className="py-1.5 px-3 text-center text-slate-300" title="این نقش برای این مورد خانه‌ای ندارد">—</td>;
+                    }
                     return (
                       <td key={role.key} className="py-1.5 px-3 text-center">
                         <input

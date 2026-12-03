@@ -9,6 +9,8 @@ export interface BackendProjectPermissionInfo {
   name: string;
   module: string;
   description: string;
+  /** The "responsible for the activity" role has a cell for this permission (it has cells only for these). */
+  appliesToResponsible?: boolean;
 }
 
 export interface BackendRoleTemplate {

@@ -36,6 +36,10 @@ export const ProjectRoleTemplatesPanel: React.FC = () => {
     return edited.size !== saved.size || [...edited].some(name => !saved.has(name));
   });
 
+  // The "responsible for the activity" role has cells only for the permissions that apply to one activity.
+  const appliesTo = (roleKey: string) => (name: string) =>
+    roleKey !== 'Responsible' || !!data.permissions.find(permission => permission.name === name)?.appliesToResponsible;
+
   const toggle = (roleKey: string, permission: string, granted: boolean) =>
     setDraft(prev => {
       const next = new Set(prev[roleKey]);
@@ -62,13 +66,19 @@ export const ProjectRoleTemplatesPanel: React.FC = () => {
   return (
     <div className="space-y-4" dir="rtl">
       <p className="text-sm text-slate-600">
-        این جدول مشخص می‌کند هر نقش در پروژه‌ها چه کاری می‌تواند بکند. هر پروژه می‌تواند در تنظیمات خودش با این پیش‌فرض فرق داشته باشد
+        این جدول مشخص می‌کند هر نقش در پروژه‌ها چه کاری می‌تواند بکند. «مسئول فعالیت» نقشی نیست که به کسی داده شود: هر کس مسئول یک فعالیت یا
+        وظیفه باشد، فقط در همان یک مورد این دسترسی‌ها را دارد (خانه‌ی خط‌تیره یعنی آن دسترسی برای یک مورد معنا ندارد). هر پروژه می‌تواند در تنظیمات خودش با این پیش‌فرض فرق داشته باشد
         و تنظیم خود پروژه مقدم است. هر کس چند نقش داشته باشد، مجموع دسترسی‌های نقش‌هایش را دارد.
       </p>
       {message && <Notice type={message.type} onClose={() => setMessage(null)}>{message.text}</Notice>}
       <RolePermissionTable
         permissions={data.permissions}
-        roles={data.roles.map(role => ({ key: role.key, title: role.title, held: name => draft[role.key]?.has(name) ?? false }))}
+        roles={data.roles.map(role => ({
+          key: role.key,
+          title: role.title,
+          held: name => draft[role.key]?.has(name) ?? false,
+          applies: appliesTo(role.key),
+        }))}
         onToggle={toggle}
       />
       <div className="flex justify-end">

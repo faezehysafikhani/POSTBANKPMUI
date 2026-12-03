@@ -37,6 +37,8 @@ export const ProjectAccessPanel: React.FC<{ projectId: string }> = ({ projectId 
 
   const templateOf = (roleKey: string, permission: string) =>
     matrix.roles.find(role => role.key === roleKey)?.permissions.find(cell => cell.name === permission)?.templateGranted ?? false;
+  const appliesTo = (roleKey: string) => (name: string) =>
+    roleKey !== 'Responsible' || !!matrix.permissions.find(permission => permission.name === name)?.appliesToResponsible;
   const dirty = matrix.roles.filter(role => {
     const saved = new Set(role.permissions.filter(cell => cell.granted).map(cell => cell.name));
     const edited = draft[role.key] ?? saved;
@@ -63,7 +65,7 @@ export const ProjectAccessPanel: React.FC<{ projectId: string }> = ({ projectId 
 
   const save = () => run(async () => {
     for (const role of dirty) {
-      const cells = matrix.permissions.map(permission => ({ permissionName: permission.name, granted: draft[role.key]?.has(permission.name) ?? false }));
+      const cells = matrix.permissions.filter(permission => appliesTo(role.key)(permission.name)).map(permission => ({ permissionName: permission.name, granted: draft[role.key]?.has(permission.name) ?? false }));
       const result = await projectAccessApi.saveOverrides(projectId, role.key, cells);
       if (!result.ok) return result;
     }
@@ -86,6 +88,7 @@ export const ProjectAccessPanel: React.FC<{ projectId: string }> = ({ projectId 
           key: role.key,
           title: role.title,
           held: name => draft[role.key]?.has(name) ?? false,
+          applies: appliesTo(role.key),
           differs: name => (draft[role.key]?.has(name) ?? false) !== templateOf(role.key, name),
         }))}
         onToggle={toggle}
