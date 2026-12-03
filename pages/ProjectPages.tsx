@@ -1,3 +1,4 @@
+import { useProjectPermissions } from '../components/projectAccess/useProjectPermissions';
 import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import { PortfolioCreateActions } from '../components/PortfolioCreateActions';
 import React, { useState, useContext, useEffect, useMemo, useCallback, MouseEvent, ReactElement, Fragment, useRef, ChangeEvent } from 'react';
@@ -459,6 +460,11 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const isPMOrOwnerOrAdmin = !!(currentUser && (currentUser.role === 'Admin' || canDo('Projects.ManageAll') ||
         String(projectData.projectManagerId) === String(currentUser.id) ||
         String(projectData.ownerId || 1) === String(currentUser.id)));
+    // With project roles on, what the person's role holds in this project decides (the backend checks every request itself);
+    // otherwise, or until that is known, the rule above stays.
+    const access = useProjectPermissions(projectData.id);
+    const mayIn = (...permissions: string[]): boolean =>
+        access.enabled && access.ready ? permissions.some(permission => access.can(permission)) : isPMOrOwnerOrAdmin;
     // The approval state decides what can be done (the same rules the backend enforces).
     const isPendingApproval = projectData.approvalStatus === 'Pending Approval';
     const approvalNotice = isPendingApproval
@@ -495,13 +501,13 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         switch (activeTab) {
             case 'charter':
                 // The backend refuses charter edits while the charter is with the approvers (project.pending_approval).
-                return React.createElement(Fragment, null, approvalNotice, React.createElement(ProjectCharterForm, { projectData: projectData, setProjectData: setProjectData, users: users, calendars: calendars, owningUnits: owningUnits, projectStatuses: projectStatuses, currentUser: currentUser, isReadOnly: !isPMOrOwnerOrAdmin || isPendingApproval, isEditing: isEditing }));
+                return React.createElement(Fragment, null, approvalNotice, React.createElement(ProjectCharterForm, { projectData: projectData, setProjectData: setProjectData, users: users, calendars: calendars, owningUnits: owningUnits, projectStatuses: projectStatuses, currentUser: currentUser, isReadOnly: !mayIn('Projects.Edit') || isPendingApproval, isEditing: isEditing }));
             case 'team':
                 return React.createElement(ProjectTeamTab, {
                     allUsers: users,
                     teamMemberIds: projectData.teamMemberIds || [],
                     onSaveTeam: handleSaveTeam,
-                    isReadOnly: !isPMOrOwnerOrAdmin
+                    isReadOnly: !mayIn('ProjectTeam.ManageMembers')
                 });
             case 'risks':
                 return React.createElement(ProjectRisksTab, {
@@ -513,7 +519,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onUpdateRiskMatrixColors: (colors) => void runChange(projectId => registers.saveRiskMatrixColors(projectId, colors)),
                     onEdit: handleEditRisk,
                     onDelete: handleDeleteRisk,
-                    isPMOrAdmin: isPMOrOwnerOrAdmin,
+                    isPMOrAdmin: mayIn('Risks.Edit'),
                     onApprove: handleApproveRisk,
                     onSubmit: handleSubmitRisk,
                     onReject: handleRejectRisk,
@@ -533,7 +539,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onUpdateStakeholderStrategies: (newStrategies) => void runChange(projectId => registers.saveStakeholderStrategies(projectId, newStrategies)),
                     onEdit: handleEditStakeholder,
                     onDelete: handleDeleteStakeholder,
-                    isPMOrAdmin: isPMOrOwnerOrAdmin,
+                    isPMOrAdmin: mayIn('Stakeholders.Edit'),
                     onApprove: handleApproveStakeholder,
                     onSubmit: handleSubmitStakeholder,
                     onReject: handleRejectStakeholder,
@@ -551,7 +557,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     project: projectData as Project,
                     onEdit: handleEditStatus,
                     onDelete: handleDeleteStatus,
-                    isPMOrAdmin: isPMOrOwnerOrAdmin,
+                    isPMOrAdmin: mayIn('ProjectProgress.Edit'),
                     onApprove: handleApproveStatus,
                     onSubmit: handleSubmitStatus,
                     onReject: handleRejectStatus,
@@ -564,7 +570,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     project: projectData as Project,
                     onEdit: handleEditDelay,
                     onDelete: handleDeleteDelay,
-                    isPMOrAdmin: isPMOrOwnerOrAdmin,
+                    isPMOrAdmin: mayIn('DelayReasons.Edit'),
                     onApprove: handleApproveDelay,
                     onSubmit: handleSubmitDelay,
                     onReject: handleRejectDelay,
@@ -588,7 +594,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onNewVersion: handleNewDocumentVersion,
                     onEdit: handleEditDocument,
                     onDelete: handleDeleteDocument,
-                    isPMOrAdmin: isPMOrOwnerOrAdmin,
+                    isPMOrAdmin: mayIn('ProjectDocuments.Edit'),
                     onApprove: handleApproveDocument,
                     onSubmit: handleSubmitDocument,
                     onReject: handleRejectDocument,
@@ -602,7 +608,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                             users: users,
                             progressUpdates: progressUpdates,
                             onAddKanbanStatusUpdate: onAddKanbanStatusUpdate,
-                            isReadOnly: !isPMOrOwnerOrAdmin
+                            isReadOnly: !mayIn('AgileTasks.Edit')
                         });
                     }
                     else if (projectData.type === 'waterfall') {
@@ -618,7 +624,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                             project: projectData as Project,
                             users: users,
                             calendars: calendars,
-                            isReadOnly: !isPMOrOwnerOrAdmin,
+                            isReadOnly: !mayIn('WaterfallActivities.Edit'),
                             currentUser: currentUser
                         }));
                     }
@@ -648,7 +654,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         onViewSnapshot: (snapshot) => onNavigate('view_snapshot', { snapshot, calendar: projectCalendar, project: projectData as Project }),
                         currentUser: currentUser,
                         users: users,
-                        isReadOnly: !isPMOrOwnerOrAdmin
+                        isReadOnly: !mayIn('Projects.Edit')
                     });
                 }
                 break; // Fall through for placeholder
@@ -682,7 +688,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         if (!outcome.ok)
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                     },
-                    isReadOnly: !isPMOrOwnerOrAdmin,
+                    isReadOnly: !mayIn('Contracts.Create', 'Contracts.Edit'),
                     currentUser: currentUser,
                     isModalOpen: isContractModalOpen,
                     onCloseModal: () => {
@@ -716,7 +722,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         if (!outcome.ok)
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                     },
-                    isReadOnly: !isPMOrOwnerOrAdmin,
+                    isReadOnly: !mayIn('Contracts.ManageInvoices'),
                     currentUser: currentUser,
                     isModalOpen: isInvoiceModalOpen,
                     onCloseModal: () => {
