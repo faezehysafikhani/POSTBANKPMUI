@@ -701,7 +701,11 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         if (!outcome.ok)
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                     },
-                    isReadOnly: !mayIn('Contracts.Create', 'Contracts.Edit'),
+                    isReadOnly: !mayIn('Contracts.Create', 'Contracts.Edit', 'Contracts.ManageAddenda', 'Contracts.Delete', 'Contracts.Submit'),
+                    canEdit: allowedIn('Contracts.Edit'),
+                    canDelete: allowedIn('Contracts.Delete'),
+                    canSubmit: allowedIn('Contracts.Submit'),
+                    canManageAddenda: allowedIn('Contracts.ManageAddenda'),
                     currentUser: currentUser,
                     isModalOpen: isContractModalOpen,
                     onCloseModal: () => {
@@ -735,7 +739,10 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         if (!outcome.ok)
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                     },
-                    isReadOnly: !mayIn('Contracts.ManageInvoices'),
+                    isReadOnly: !mayIn('Contracts.ManageInvoices', 'Contracts.Submit'),
+                    canEdit: allowedIn('Contracts.ManageInvoices'),
+                    canDelete: allowedIn('Contracts.ManageInvoices'),
+                    canSubmit: allowedIn('Contracts.Submit'),
                     currentUser: currentUser,
                     isModalOpen: isInvoiceModalOpen,
                     onCloseModal: () => {
