@@ -21,6 +21,8 @@ type Props = {
   onDeleteCalendar: React.ComponentProps<typeof CalendarManagementPage>["onDelete"];
   projectStatuses: string[];
   onNavigate: (page: string, context?: any) => void;
+  /** Someone who only manages the project role templates (not an administrator) sees just that tab. */
+  onlyAccess?: boolean;
 };
 
 const TABS: TabItem<ProjectSettingsTab>[] = [
@@ -32,11 +34,11 @@ const TABS: TabItem<ProjectSettingsTab>[] = [
 ];
 
 /** The project-management product's own settings, as sub-tabs of the settings page's «تنظیمات مدیریت پروژه» tab. */
-export function ProjectSettingsTabs({ workflow, calendars, onDeleteCalendar, projectStatuses, onNavigate }: Props) {
+export function ProjectSettingsTabs({ workflow, calendars, onDeleteCalendar, projectStatuses, onNavigate, onlyAccess = false }: Props) {
   const [tab, setTab] = useState<ProjectSettingsTab>(() => {
     const requested = pendingTab;
     pendingTab = null;
-    return requested ?? 'workflow';
+    return onlyAccess ? 'access' : requested ?? 'workflow';
   });
   useEffect(() => { pendingTab = null; }, []);
   // People are read once at sign-in; accounts created since (in the administration screens) must be pickable as approvers.
@@ -45,7 +47,7 @@ export function ProjectSettingsTabs({ workflow, calendars, onDeleteCalendar, pro
 
   return (
     <div className="space-y-4" dir="rtl">
-      <PillTabs tabs={TABS} active={tab} onChange={setTab} />
+      <PillTabs tabs={onlyAccess ? TABS.filter(t => t.id === 'access') : TABS} active={tab} onChange={setTab} />
       {/* The old pages carry their own title and a back button; inside a tab only their content is wanted. */}
       <style>{`.pm-embedded .back-button{display:none}`}</style>
       <div className="pm-embedded">
