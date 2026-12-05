@@ -1,3 +1,4 @@
+import { followBackend } from '../services/charterState';
 import { useProjectPermissions } from '../components/projectAccess/useProjectPermissions';
 import { appAlert, appChoice, appConfirm } from '../tmpb/utils/appDialog';
 import { ProjectToolbar } from '../components/ProjectToolbar';
@@ -366,6 +367,11 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         // The team the backend holds is shown unless the person has changed it here and not saved it yet.
         if (!teamDirtyRef.current && liveProject.teamMemberIds && baseline.current)
             baseline.current = { ...baseline.current, team: teamKey(liveProject.teamMemberIds) };
+        // The sprint count is also a charter field: the backend's number is shown unless the person has typed another one here and not
+        // saved it (that stays, and stays "unsaved"); when it is shown it becomes the saved value, so reading it is never a change.
+        const sprintsEdited = !!baseline.current && !followBackend(projectDataRef.current.sprintCount, baseline.current.charter.sprintCount);
+        if (!sprintsEdited && baseline.current)
+            baseline.current = { ...baseline.current, charter: { ...baseline.current.charter, sprintCount: liveProject.sprintCount } };
         setProjectData(prev => ({
             ...prev,
             ...(!teamDirtyRef.current && liveProject.teamMemberIds ? { teamMemberIds: liveProject.teamMemberIds } : {}),
@@ -379,7 +385,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             stakeholderStrategies: liveProject.stakeholderStrategies,
             schedule: liveProject.schedule,
             kanbanTasks: liveProject.kanbanTasks,
-            sprintCount: liveProject.sprintCount,
+            ...(sprintsEdited ? {} : { sprintCount: liveProject.sprintCount }),
             weightingType: liveProject.weightingType,
             plannedProgressType: liveProject.plannedProgressType,
             timeWeightFactor: liveProject.timeWeightFactor,
