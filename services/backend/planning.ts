@@ -282,6 +282,8 @@ export const waterfall = {
   plans: (projectIds: string[]) => api.post<BackendPlan[]>(`${wf}/schedule/plans`, { projectIds }),
   plan: (projectId: string) => api.get<BackendPlan>(`${wf}/schedule/plan${query({ projectId })}`),
   saveScheduleChanges: (body: SaveScheduleChangesBody) => api.post<SaveScheduleChangesResponse>(`${wf}/schedule/changes`, body),
+  /** The summaries of many proposals in one call (project and counts), for lists of them. */
+  scheduleRevisionBriefs: (ids: string[]) => api.post<{ id: string; projectId: string; addedCount: number; changedCount: number; removedCount: number }[]>(`${wf}/schedule/revisions/summaries`, { ids }),
   scheduleRevision: (id: string) => api.get<BackendScheduleRevision>(`${wf}/schedule/revisions/${id}`),
   createActivity: (tenantId: string, projectId: string, body: ActivityBody) =>
     api.post<BackendActivity>(`${wf}/activities/`, { tenantId, projectId, ...body }),

@@ -1,5 +1,5 @@
 import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
-import React, { useState, useContext, useEffect, useMemo, FormEvent, ChangeEvent, ReactElement, Fragment } from 'react';
+import React, { useState, useContext, useEffect, useMemo, useRef, FormEvent, ChangeEvent, ReactElement, Fragment } from 'react';
 import { LocalizationContext } from '../context';
 import { User, Project, ProjectActivity, KanbanTask, ProgressUpdate, EnrichedTask, KanbanStatus, UserRole, TranslationKey, ProgressUpdateStatus, TaskPriority, EnrichedKanbanTask, ActionItem, WorkStatus, Delegation, ProjectApprovalRecord, WorkflowEntityType } from '../types';
 import { useGovernance } from '../directory/GovernanceContext';
@@ -726,6 +726,20 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     })))));
 };
 // --- ApprovalCenterPage ---
+type ProposalBrief = { projectId: string; added: number; changed: number; removed: number };
+// What the approval centre has learned about proposed schedule changes, kept per signed-in user so that leaving and re-entering the page
+// (or React mounting it twice) does not ask again; a different user starts empty.
+let proposalStoreOwner = '';
+let proposalStore: { asked: Set<string>; known: Record<string, ProposalBrief> } = { asked: new Set(), known: {} };
+const proposalStoreFor = (userId: string) => {
+    if (userId && userId !== proposalStoreOwner) {
+        // The first user to appear keeps what an anonymous first render started; a different user starts empty.
+        if (proposalStoreOwner)
+            proposalStore = { asked: new Set(), known: {} };
+        proposalStoreOwner = userId;
+    }
+    return proposalStore;
+};
 export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, currentUser, setApprovalCommentModalState, onNavigate, allProcessedActivities, setProjects }: {
     progressUpdates: ProgressUpdate[];
     projects: Project[];
@@ -1005,22 +1019,26 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
     }, [progressUpdates, projects, users, currentUser]);
     // Proposed schedule changes waiting for the user: one approval per saved change set (the whole set is decided as one unit). The inbox
     // names the proposal only by id, so each is read to learn its project.
-    const [scheduleProposals, setScheduleProposals] = useState<Record<string, { projectId: string; added: number; changed: number; removed: number }>>({});
+    const [scheduleProposals, setScheduleProposals] = useState<Record<string, ProposalBrief>>(() => proposalStoreFor(String(currentUser?.id ?? '')).known);
     const [scheduleReview, setScheduleReview] = useState<{ revisionId: string; projectId: string; instanceId: string } | null>(null);
+    const proposalStore = proposalStoreFor(String(currentUser?.id ?? ''));
     const scheduleInbox = useMemo(() => governance.inbox.filter(i => i.subjectType === 'ProjectSchedule' && mine(i.subjectId)), [governance.inbox, currentUser]);
     useEffect(() => {
         let alive = true;
-        const missing = scheduleInbox.filter(i => !scheduleProposals[i.subjectId]);
+        const missing = scheduleInbox.filter(i => !scheduleProposals[i.subjectId] && !proposalStore.asked.has(i.subjectId));
         if (missing.length === 0)
             return;
+        missing.forEach(i => proposalStore.asked.add(i.subjectId));
         (async () => {
-            for (const item of missing) {
-                const loaded = await registers.loadScheduleRevision(item.subjectId);
-                if (!alive || !loaded.ok || !loaded.revision)
-                    continue;
-                const r = loaded.revision;
-                setScheduleProposals(prev => ({ ...prev, [item.subjectId]: { projectId: r.projectId, added: r.addedCount, changed: r.changedCount, removed: r.removedCount } }));
-            }
+            // One request for every proposal in the list (not one per row).
+            const loaded = await registers.loadScheduleRevisionBriefs(missing.map(item => item.subjectId));
+            if (!loaded.ok)
+                return;
+            setScheduleProposals(prev => {
+                const next = { ...prev };
+                loaded.briefs.forEach(r => { next[r.id] = proposalStore.known[r.id] = { projectId: r.projectId, added: r.addedCount, changed: r.changedCount, removed: r.removedCount }; });
+                return next;
+            });
         })();
         return () => { alive = false; };
     }, [scheduleInbox]);

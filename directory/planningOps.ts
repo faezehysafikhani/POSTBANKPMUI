@@ -94,6 +94,12 @@ export function createPlanningOps(deps: PlanningDeps) {
       return loaded.ok && loaded.value ? { ok: true, revision: loaded.value } : { ok: false, message: persianText(loaded.error?.message) };
     },
 
+    /** The summaries of several proposals in ONE request (the approval centre's rows), instead of one read per proposal. */
+    loadScheduleRevisionBriefs: async (revisionIds: string[]) => {
+      const loaded = await waterfall.scheduleRevisionBriefs(revisionIds);
+      return loaded.ok && loaded.value ? { ok: true, briefs: loaded.value } : { ok: false, briefs: [] as NonNullable<typeof loaded.value> };
+    },
+
     /** The approvers' decision on a proposed schedule change: the whole change set is approved (and then applied) or refused as one unit. */
     decideScheduleChange: async (projectId: string, instanceId: string, approve: boolean, comment?: string): Promise<ProjectOutcome> => {
       const decided = approve ? await approvals.approve(instanceId, comment ?? null) : await approvals.reject(instanceId, comment ?? null);

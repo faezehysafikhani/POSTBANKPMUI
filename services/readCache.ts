@@ -17,7 +17,7 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 
 /** POSTs that only ask for data (batch reads "for projects / subjects", the progress and plan queries). */
-const READ_POST = /\/(for-projects|for-subjects|for-actions)$|\/projects\/progress$|\/schedule\/plans$/;
+const READ_POST = /\/(for-projects|for-subjects|for-actions)$|\/projects\/progress$|\/schedule\/(plans|revisions\/summaries)$/;
 export const isReadPost = (url: string): boolean => READ_POST.test(url.split('?')[0]);
 
 /** How long an answer stays fresh, by what was asked. The first matching rule wins; no rule = deduplicated but not cached. */
@@ -31,7 +31,7 @@ const POLICIES: { test: RegExp; ttl: number }[] = [
   // What waits for the user: shared while it is read, and dropped by every decision or submission (see DEPENDENCIES).
   { test: /^\/api\/workflow\/approval-center\/?$/, ttl: 15 * SECOND },
   // Project data read in batches.
-  { test: /\/(for-projects|for-subjects)$|\/projects\/progress$|\/schedule\/plans$/, ttl: 30 * SECOND },
+  { test: /\/(for-projects|for-subjects)$|\/projects\/progress$|\/schedule\/(plans|revisions\/summaries)$/, ttl: 30 * SECOND },
   { test: /^\/api\/(portfolio|project-management\/waterfall\/baselines)/, ttl: 30 * SECOND }
 ];
 
