@@ -40,8 +40,12 @@ const PAGES_WITH_OWN_DATA = new Set(['main', 'dashboard', 'portfolio', 'settings
 /** The project edit pages work on one project: they read the project list and, tab by tab, the parts of that one project (see ProjectDetailsPage). */
 const PROJECT_EDIT_PAGES = new Set(['create_waterfall_details', 'create_agile_details']);
 const FULL_DATA_PAGES = new Set(['approval_center', 'task_center']);
-/** Pages that need the work calendars only: they do not read the people and the organisation chart (200 users, the unit tree). */
-const LIGHT_PAGES = new Set(['dashboard']);
+/**
+ * What a page needs of the directory (the people, the organisation chart, the work calendars). A page not listed needs all of it.
+ * The dashboard needs the work calendars only; the portfolio needs nothing: its rows carry their unit's path and the person's label.
+ * (The contexts that put unit names on projects and actions ask for the directory themselves when they are asked to load.)
+ */
+const DIRECTORY_NEEDS: Record<string, 'calendars' | 'none'> = { dashboard: 'calendars', portfolio: 'none' };
 /** Of those, the ones that use the approval chains / switches, and the ones that use the strategies or the knowledge library. */
 const GOVERNANCE_PAGES = new Set(['settings_profile']);
 const STRATEGY_PAGES = new Set(['strategy_management', 'define_strategies', 'knowledge_management']);
@@ -150,8 +154,9 @@ const AppContent = () => {
     useEffect(() => {
         if (!currentUser) return;
         // The people and the organisation chart are read only for pages that use them; the dashboard asks for the work calendars alone.
-        if (LIGHT_PAGES.has(page)) directory.ensureCalendars();
-        else directory.ensureAll();
+        const directoryNeed = DIRECTORY_NEEDS[page] ?? 'all';
+        if (directoryNeed === 'calendars') directory.ensureCalendars();
+        else if (directoryNeed === 'all') directory.ensureAll();
         if (PROJECT_EDIT_PAGES.has(page)) {
             // The project being edited, and which tabs it has: nothing else. Each tab reads its own data when it opens (ProjectDetailsPage).
             // It waits for the organisation chart, which names the project's unit.
@@ -647,7 +652,7 @@ const AppContent = () => {
             case 'create_agile_details':
                 return <ProjectDetailsPage formActions={formActions} projectType={pageContext.type} users={users} currentUser={currentUser} onNavigate={handleNavigate} onSaveProject={handleSaveProject} onUpdateProject={handleUpdateProject} onCheckProject={projectsState.checkProject} existingProject={pageContext.project} fromPage={pageContext.from} initialTab={pageContext.initialTab} calendars={calendars} setInfoModal={setInfoModal} progressUpdates={progressUpdates} onAddKanbanStatusUpdate={handleAddKanbanStatusUpdate} actions={actions} owningUnits={owningUnits} projectStatuses={projectStatuses} onSaveAction={handleSaveAction} projects={projects}/>;
             case 'portfolio':
-                return <ProjectPortfolioPage users={users} currentUser={currentUser} onNavigate={handleNavigate} owningUnits={owningUnits} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>;
+                return <ProjectPortfolioPage currentUser={currentUser} onNavigate={handleNavigate} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>;
             case 'delete_projects':
                 return <DeleteProjectsPage projects={projects} onDeleteProject={handleDeleteProject} onNavigate={handleNavigate}/>;
             case 'task_center':
@@ -706,7 +711,7 @@ const AppContent = () => {
                 {currentUser && (<Sidebar currentPage={page} onNavigate={handleNavigate} currentUser={currentUser} overdueProjectsCount={overdueProjectsCount} pendingApprovalsCount={pendingApprovalsCount} taskCenterNotificationCount={taskCenterNotificationCount} onLogout={handleLogout}/>)}
                 <main className="main-content">
                     {currentUser && creationKind ? <>
-                        <ProjectPortfolioPage users={users} currentUser={currentUser} onNavigate={handleNavigate} owningUnits={owningUnits} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>
+                        <ProjectPortfolioPage currentUser={currentUser} onNavigate={handleNavigate} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>
                         <CreationDialog kind={creationKind} onClose={closeCreation}>
                             {formActions => <>
                                 {renderPage(formActions)}

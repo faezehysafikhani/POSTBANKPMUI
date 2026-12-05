@@ -3,7 +3,7 @@ import { Calendar, User } from '../types';
 import { PieDoughnutChart } from '../components/Charts';
 import { getOfficialHolidayReason, toPersianDigits } from '../utils';
 import { gregorianDay, monthGrid, moveMonth, PERSIAN_MONTHS, persianDateKey, tehranDay } from '../components/managementCalendar';
-import { useDailyAgenda, useDashboardCharts, useDashboardSummary } from '../directory/useManagementDashboard';
+import { useDailyAgenda, useDashboardOverview } from '../directory/useManagementDashboard';
 import { usePageDataOperation } from '../operations/usePageDataOperation';
 import './management-dashboard.css';
 
@@ -65,16 +65,15 @@ export function ManagementDashboard({ calendars, user, onNavigate }: { calendars
   const grid = monthGrid(month.year,month.month);
   const todayKey = persianDateKey(today.jy,today.jm,today.jd);
   const workCalendar = calendars.find(calendar=>calendar.isDefault) || calendars[0];
-  const summaryRead = useDashboardSummary();
-  const chartsRead = useDashboardCharts();
-  const summary = summaryRead.data ?? {totalProjects:0,totalActions:0,activeProjects:0,activeProjectsPercent:0,openActions:0};
+  const overviewRead = useDashboardOverview();
+  const summary = overviewRead.data?.summary ?? {totalProjects:0,totalActions:0,activeProjects:0,activeProjectsPercent:0,openActions:0};
   const stats = [
     {label:'تعداد کل پروژه‌ها',value:summary.totalProjects,hint:'سبد پروژه‌های پست بانک',icon:'folder_special',color:'aqua'},
     {label:'تعداد کل اقدامات',value:summary.totalActions,hint:'اقدامات ثبت‌شده',icon:'assignment',color:'blue'},
     {label:'پروژه‌های فعال',value:summary.activeProjects,hint:`${toPersianDigits(summary.activeProjectsPercent)}٪ از کل پروژه‌ها`,icon:'track_changes',color:'green'},
     {label:'اقدامات باز',value:summary.openActions,hint:'نیازمند پیگیری',icon:'inbox',color:'orange'},
   ];
-  const countOf = (status:string) => chartsRead.data?.projectsByStatus.find(slice=>slice.status===status)?.count ?? 0;
+  const countOf = (status:string) => overviewRead.data?.charts.projectsByStatus.find(slice=>slice.status===status)?.count ?? 0;
   const chart = [
     {label:'در حال انجام',value:countOf('InProgress'),color:'var(--pb-chart-main, #35bb6d)'}, {label:'برنامه‌ریزی',value:countOf('Planning'),color:'#e9b16b'},
     {label:'تکمیل شده',value:countOf('Completed'),color:'#5fb89e'}, {label:'متوقف شده',value:countOf('OnHold'),color:'#db8994'},
@@ -108,8 +107,8 @@ export function ManagementDashboard({ calendars, user, onNavigate }: { calendars
   const dayActions=agenda.data?.actions ?? [];
   // The processing screen covers the page only until the first answers are here; later day changes load inside the panel.
   const [ready,setReady]=useState(false);
-  const readError=summaryRead.error ?? chartsRead.error ?? agenda.error;
-  const stillLoading=summaryRead.loading||chartsRead.loading||agenda.loading;
+  const readError=overviewRead.error ?? agenda.error;
+  const stillLoading=overviewRead.loading||agenda.loading;
   useEffect(()=>{if(!stillLoading)setReady(true);},[stillLoading]);
   usePageDataOperation('page.dashboard',!ready&&!readError,readError);
   const shortDate=(value?:string|null)=>{if(!value)return '—';const [y,m,d]=value.slice(0,10).split('-').map(Number);return y?shortDateFormat.format(new Date(y,m-1,d,12)):'—';};

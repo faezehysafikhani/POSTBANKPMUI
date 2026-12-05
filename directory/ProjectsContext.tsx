@@ -389,7 +389,9 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     return mapped;
   }, [readProjectList, buildProject]);
 
-  const ensureSummaries = React.useCallback(() => setWantedSummaries(true), []);
+  // What puts unit names on projects (the organisation chart) is asked for by the loads themselves, so a page that only opens one of
+  // them does not have to know.
+  const ensureSummaries = React.useCallback(() => { directory.ensureAll(); setWantedSummaries(true); }, [directory.ensureAll]);
 
   /** One project as the screens hold it (its own fields and approval state), or null when it cannot be read / is not visible. */
   const readOneProject = React.useCallback(async (projectId: string): Promise<Project | null> => {
@@ -541,7 +543,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     await load();
   }, [load]);
 
-  const ensureLoaded = React.useCallback(() => setWanted(true), []);
+  const ensureLoaded = React.useCallback(() => { directory.ensureAll(); setWanted(true); }, [directory.ensureAll]);
 
   // Read only once a screen has asked for it. The people and organisation units are read first (the registers refer to people by
   // account name, projects to units by path).

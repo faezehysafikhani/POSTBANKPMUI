@@ -120,6 +120,13 @@ users and units (`DirectoryContext.ensureAll()` is called by every other page; t
 actions, approval inbox, governance settings, strategy tree and knowledge library (`ensureLoaded()` of each context is called by the
 pages that use them), and the ~15 batch reads of registers, plans and contracts.
 
+**The portfolio page** needs neither the user list nor the unit tree: each row of `GET /api/portfolio/overview` carries its unit's path
+and its manager's / responsible's label (resolved by the backend: `IPortfolioNames`, installed by the visibility integration), the unit
+filter is built from the listed rows, and `DIRECTORY_NEEDS` in `App.tsx` says the page needs nothing of the directory. Opening the action
+history window (which shows who did what) asks for the people then. A context that puts unit names on projects or actions
+(`ensureLoaded()` of projects / actions) asks for the directory itself, so a page that only opens one of them does not have to know.
+Rule for new screens: a screen asks the backend for the words it prints, not for a whole list to look them up in.
+
 Two duplicate reads were fixed: the strategy tree / knowledge library were read again whenever the project list arrived (their loader
 depended on it), and `auth/me` / `sessions/current` (not cached on purpose) are now shared while one is already on its way.
 
