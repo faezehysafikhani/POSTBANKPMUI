@@ -9,7 +9,7 @@ import { LocalizationContext } from '../context';
 import { User, Project, ProjectType, KanbanTask, Calendar, ProjectApprovalStatus, EnrichedProject, Strategy, AlignmentLevel, ProjectStrategyAlignment, KanbanStatus, UserRole, TranslationKey, ProgressUpdate, ActionItem, WorkStatus, ProjectActivity, ProjectRisk, ProjectStakeholder, ProjectStatusUpdate, ProjectDelayReason, ProjectDocument, PlannedProgressType, ScheduleSnapshot, WorkflowEntityType, ProjectApprovalRecord, ProjectContract, ProjectInvoice } from '../types';
 import { useAuth } from '../directory/AuthContext';
 import { useProjects } from '../directory/ProjectsContext';
-import type { ProjectSection } from '../directory/ProjectsContext';
+import type { ProjectSection, ProjectOutcome } from '../directory/ProjectsContext';
 import { useActions } from '../directory/ActionsContext';
 import { useDirectory } from '../directory/DirectoryContext';
 import { useMenuCounts } from '../directory/MenuCountsContext';
@@ -943,6 +943,30 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         }
         else if (activeTab === 'settings' && hasId && projectData.type === 'waterfall' && mayIn('Projects.Edit')) {
             own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void settingsSaveRef.current?.() });
+        }
+        // A register tab's saved drafts are sent for approval together (each one as its own request, in order; the first refusal stops and is shown).
+        if (hasId) {
+            const draftsOf = (items: Array<{ isDraft?: boolean }> | undefined) => (items ?? []).filter(item => item.isDraft);
+            const sendAll = <T,>(items: T[], send: (projectId: string, item: T) => Promise<ProjectOutcome>, allowed: boolean) => {
+                if (!allowed || items.length === 0) return;
+                own.push({
+                    key: 'send-drafts', kind: 'send', icon: 'send',
+                    title: fa0 ? `ارسال همه پیش‌نویس‌ها (${toPersianDigits(items.length)})` : `Send all drafts (${items.length})`,
+                    onClick: () => void (async () => {
+                        for (const item of items) {
+                            if (!(await runChange(projectId => send(projectId, item))))
+                                return;
+                        }
+                    })()
+                });
+            };
+            if (activeTab === 'risks') sendAll(draftsOf(projectData.risks) as ProjectRisk[], (p, r) => registers.submitRisk(p, r.id), allowedIn('Risks.Create'));
+            else if (activeTab === 'stakeholders') sendAll(draftsOf(projectData.stakeholders) as ProjectStakeholder[], (p, r) => registers.submitStakeholder(p, r.id), allowedIn('Stakeholders.Create'));
+            else if (activeTab === 'status') sendAll(draftsOf(projectData.statusUpdates) as ProjectStatusUpdate[], (p, r) => registers.submitStatusUpdate(p, r.id), allowedIn('ProjectProgress.Create'));
+            else if (activeTab === 'delays') sendAll(draftsOf(projectData.delayReasons) as import("../types").ProjectDelayReason[], (p, r) => registers.submitDelayReason(p, r.id), allowedIn('DelayReasons.Create'));
+            else if (activeTab === 'docs') sendAll(draftsOf(projectData.documents) as ProjectDocument[], (p, r) => registers.submitDocument(p, r.id), allowedIn('ProjectDocuments.Upload'));
+            else if (activeTab === 'contracts') sendAll(draftsOf(projectData.contracts) as ProjectContract[], (p, r) => registers.submitContract(p, r.id), mayIn('Contracts.Submit'));
+            else if (activeTab === 'invoices') sendAll(draftsOf(projectData.invoices) as ProjectInvoice[], (p, r) => registers.submitInvoice(p, r), mayIn('Contracts.Submit'));
         }
         // The old red PDF button only when the form has no print / PDF of its own (they are shown first in the toolbar when it has).
         const pdf: ToolbarAction[] = outputActions ? [] : [{
