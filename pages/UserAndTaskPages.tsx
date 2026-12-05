@@ -1007,13 +1007,17 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             .filter(p => p.approvalStatus === 'Pending Approval')
             .filter(p => mine(p.id))
             .map(p => {
-            const submitter = users.find(u => u.id === p.projectManagerId || u.id === p.ownerId);
+            // Who sent it is what the approval itself recorded; only an approval that did not record it falls back to the project's people.
+            const sentBy = governance.inbox.find(i => i.subjectType === 'Project' && i.subjectId === p.id)?.submittedByUserId;
+            const submitter = sentBy
+                ? users.find(u => String(u.id) === String(sentBy))
+                : users.find(u => u.id === p.projectManagerId || u.id === p.ownerId);
             return {
                 ...p,
                 submitterName: submitter?.username || 'N/A',
             };
         });
-    }, [projects, currentUser, users]);
+    }, [projects, currentUser, users, governance.inbox]);
     const pendingActionStatusApprovals = useMemo(() => {
         return progressUpdates
             .filter(up => up.status === 'Pending Approval' && up.actionId && mine(up.id))
