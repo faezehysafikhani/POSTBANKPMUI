@@ -1,6 +1,7 @@
 import { useProjectPermissions } from '../components/projectAccess/useProjectPermissions';
 import { appAlert, appChoice, appConfirm } from '../tmpb/utils/appDialog';
 import { ProjectToolbar } from '../components/ProjectToolbar';
+import { ApprovalStatusButton } from '../components/approvalStatus/ApprovalStatusButton';
 import type { ToolbarAction } from '../components/ProjectToolbar';
 import { PortfolioCreateActions } from '../components/PortfolioCreateActions';
 import React, { useState, useContext, useEffect, useMemo, useCallback, MouseEvent, ReactElement, Fragment, useRef, ChangeEvent } from 'react';
@@ -190,6 +191,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     // The schedule tab keeps its edits in a working copy until its save is pressed: the page only needs to know whether there are any.
     const [scheduleDirty, setScheduleDirty] = useState(false);
     const [savingSchedule, setSavingSchedule] = useState(false);
+    // The schedule change set (pending, else the last refused) that has a real approval request; the status button needs its id.
+    const [scheduleSubjectId, setScheduleSubjectId] = useState<string | null>(null);
+    useEffect(() => { setScheduleSubjectId(null); }, [projectData.id]);
     const scheduleDirtyRef = useRef(false);
     scheduleDirtyRef.current = scheduleDirty;
     useEffect(() => {
@@ -823,7 +827,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                             currentUser: currentUser,
                             saveRef: scheduleSaveRef,
                             onDirtyChange: setScheduleDirty,
-                            onSavingChange: setSavingSchedule
+                            onSavingChange: setSavingSchedule,
+                            onApprovalSubjectChange: setScheduleSubjectId
                         }));
                     }
                 }
@@ -957,6 +962,15 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const backTarget = fromPage || 'portfolio';
     // The toolbar under the tabs. It shows the buttons of the tab that is open and nothing else: each button calls that tab's own handler and
     // is shown under that tab's own permission (the same checks the header buttons had). A tab with no such operation has no such button.
+    // «وضعیت تأیید»: only for an element of this tab that really has an approval request, and still usable while the element is locked.
+    const approvalStatusContext = (() => {
+        if (!projectData.id || isTabLocked(activeTab, operational)) return null;
+        if (activeTab === 'charter' && ['Pending Approval', 'Approved', 'Rejected'].includes(projectData.approvalStatus))
+            return { projectId: projectData.id, subjectType: 'Project', subjectId: projectData.id, subjectTitle: `منشور پروژه ${projectData.name}` };
+        if (activeTab === 'schedule' && scheduleSubjectId)
+            return { projectId: projectData.id, subjectType: 'ProjectSchedule', subjectId: scheduleSubjectId, subjectTitle: `برنامه زمانی ${projectData.name}` };
+        return null;
+    })();
     const buildToolbar = (): ToolbarAction[] => {
         // A locked section has nothing to add, save, send or export.
         if (isTabLocked(activeTab, operational))
@@ -1091,7 +1105,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             "data-locked": locked ? 'true' : undefined,
             style: locked ? { opacity: 0.6 } : undefined
         } as React.HTMLAttributes<HTMLButtonElement>, locked ? React.createElement("span", { className: "material-symbols-outlined", "aria-hidden": true, style: { fontSize: '1rem', verticalAlign: 'middle', marginInlineEnd: '0.25rem' } }, "lock") : null, tab.name);
-    })), React.createElement(ProjectToolbar, { tabId: activeTab, actions: buildToolbar(), outputs: outputActions }), React.createElement("div", { className: "tab-content" }, renderActiveTabContent())));
+    })), React.createElement(ProjectToolbar, { tabId: activeTab, actions: buildToolbar(), outputs: outputActions, extra: React.createElement(ApprovalStatusButton, { key: `${projectData.id}:${activeTab}`, context: approvalStatusContext }) }), React.createElement("div", { className: "tab-content" }, renderActiveTabContent())));
 };
 // --- ProjectPortfolioPage ---
 export const ProjectPortfolioPage = ({ readVersion, currentUser, onNavigate, onDeleteProject, onDeleteAction }: {

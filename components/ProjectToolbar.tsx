@@ -28,11 +28,12 @@ const classOf: Record<ToolbarAction['kind'], string> = {
  * The buttons that used to sit in the page header, under the tab bar and above the tab's content. It keeps the header's classes, so the
  * theme, RTL and compact styles that dress those buttons still apply, and it is left out of the printed / PDF copy.
  */
-export function ProjectToolbar({ tabId, actions, outputs }: { tabId: string; actions: ToolbarAction[]; outputs?: React.ReactNode }): React.ReactElement | null {
-  if (actions.length === 0 && !outputs) return null;
+export function ProjectToolbar({ tabId, actions, outputs, extra }: { tabId: string; actions: ToolbarAction[]; outputs?: React.ReactNode; extra?: React.ReactNode }): React.ReactElement | null {
+  if (actions.length === 0 && !outputs && !extra) return null;
   return (
     <div className="project-toolbar page-header-actions form-header-actions no-print" role="toolbar" data-toolbar-tab={tabId} aria-label="عملیات بخش">
       {outputs}
+      {extra}
       {actions.map(action => (
         <button
           key={`${tabId}:${action.key}`}

@@ -1258,7 +1258,7 @@ export const ProjectDocumentsTab = ({ documents, users, onEdit, onDelete, isRead
         })
         : React.createElement("tr", null, React.createElement("td", { colSpan: 9 + (hideApprovalStatus ? 0 : 1), style: { textAlign: 'center' } }, t('noDocuments')))))));
 };
-export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = false, currentUser, saveRef, onDirtyChange, onSavingChange }: {
+export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = false, currentUser, saveRef, onDirtyChange, onSavingChange, onApprovalSubjectChange }: {
     project: Project;
     users: User[];
     calendars: any[];
@@ -1269,6 +1269,7 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
     /** Tells the page whether the working copy holds edits that were not saved (so leaving the tab can warn). */
     onDirtyChange?: (dirty: boolean) => void;
     onSavingChange?: (saving: boolean) => void;
+    onApprovalSubjectChange?: (revisionId: string | null) => void;
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     // The working copy: every structural edit lives here until the toolbar's save sends them as one change set. `copy` is null until the
@@ -1366,6 +1367,8 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
     const structuralReadOnly = isReadOnly || locked || !copy || saving;
     useEffect(() => { onDirtyChange?.(dirtyCopy); }, [dirtyCopy, onDirtyChange]);
     useEffect(() => { onSavingChange?.(saving); }, [saving, onSavingChange]);
+    const approvalRevisionId = copy?.base.pending?.id ?? copy?.base.lastUnapplied?.id ?? null;
+    useEffect(() => { onApprovalSubjectChange?.(approvalRevisionId); }, [approvalRevisionId, onApprovalSubjectChange]);
     useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
     const report = (outcome: {
         ok: boolean;

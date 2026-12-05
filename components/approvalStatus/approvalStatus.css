@@ -1,0 +1,34 @@
+.aps-modal { max-width: 960px; width: 96vw; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; font-family: inherit; }
+.aps-body { overflow-y: auto; overflow-x: hidden; min-height: 0; }
+.aps-sub { margin: .2rem 0 0; font-size: .85rem; color: var(--inactive-color); }
+.aps-body h4 { margin: 1.1rem 0 .5rem; color: var(--text-color); }
+.aps-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; padding: .8rem; border: 1px solid var(--border-color); border-radius: 10px; background: var(--placeholder-bg); }
+.aps-summary > div { display: flex; flex-direction: column; gap: .15rem; font-size: .88rem; }
+.aps-summary span { color: var(--inactive-color); font-size: .78rem; }
+.aps-status { padding: .1rem .5rem; border-radius: 999px; width: fit-content; background: var(--status-planning-bg); color: var(--status-planning-text); }
+.aps-st-Approved { background: var(--status-completed-bg); color: var(--status-completed-text); }
+.aps-st-Rejected { background: var(--performance-bad-bg); color: var(--performance-bad-text); }
+.aps-st-Withdrawn { background: var(--status-on-hold-bg); color: var(--status-on-hold-text); }
+.aps-steps { list-style: none; display: flex; flex-direction: row; gap: 0; padding: .5rem 0; margin: 0; overflow-x: auto; }
+.aps-step { position: relative; flex: 1 0 110px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: .2rem; padding: 0 .3rem; }
+.aps-step-dot { z-index: 1; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--status-on-hold-bg); color: var(--status-on-hold-text); }
+.aps-step-line { position: absolute; top: 17px; inset-inline-start: calc(50% + 17px); width: calc(100% - 34px); height: 2px; background: var(--border-color); }
+.aps-step-title { font-weight: 600; font-size: .85rem; }
+.aps-step-state { font-size: .75rem; color: var(--inactive-color); }
+.aps-approved .aps-step-dot, .aps-badge.aps-approved { background: var(--status-completed-bg); color: var(--status-completed-text); }
+.aps-rejected .aps-step-dot, .aps-badge.aps-rejected { background: var(--performance-bad-bg); color: var(--performance-bad-text); }
+.aps-current .aps-step-dot, .aps-badge.aps-current { background: var(--primary-color); color: var(--light-text-color); }
+.aps-waiting .aps-step-dot, .aps-badge.aps-waiting, .aps-cancelled .aps-step-dot, .aps-badge.aps-cancelled { background: var(--status-on-hold-bg); color: var(--status-on-hold-text); }
+.aps-table-wrap { overflow-x: auto; }
+.aps-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.aps-table th, .aps-table td { padding: .45rem .6rem; border-bottom: 1px solid var(--border-color); text-align: start; vertical-align: top; }
+.aps-badge { display: inline-flex; align-items: center; gap: .25rem; padding: .1rem .5rem; border-radius: 999px; white-space: nowrap; }
+.aps-badge .material-symbols-outlined { font-size: 16px; }
+.aps-timeline { list-style: none; margin: 0; padding: 0; border-inline-start: 2px solid var(--border-color); padding-inline-start: 1rem; }
+.aps-event { position: relative; padding: 0 0 .9rem; }
+.aps-event-dot { position: absolute; inset-inline-start: calc(-1rem - 6px); top: .3rem; width: 10px; height: 10px; border-radius: 50%; background: var(--primary-color); }
+.aps-ev-rejected .aps-event-dot { background: var(--danger-color); }
+.aps-event-meta { font-size: .78rem; color: var(--inactive-color); }
+.aps-event-note { margin-top: .2rem; font-size: .85rem; }
+.aps-empty, .aps-error { padding: 1rem; text-align: center; color: var(--inactive-color); }
+.aps-error { color: var(--danger-color); }
