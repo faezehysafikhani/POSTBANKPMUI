@@ -1,4 +1,5 @@
 import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
+import { createPortal } from 'react-dom';
 import React, { useState, useContext, FormEvent, ChangeEvent, ReactElement } from 'react';
 import { LocalizationContext } from '../context';
 import { ThemeContext } from '../context';
@@ -52,7 +53,7 @@ export const ContractModal = ({
 }: {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (contractData: ProjectContract, mode?: 'draft' | 'sent') => void;
+    onSave: (contractData: ProjectContract, mode?: 'draft' | 'sent') => Promise<boolean> | void;
     contract?: ProjectContract | null;
     isEditing?: boolean;
 }): ReactElement | null => {
@@ -153,7 +154,7 @@ export const ContractModal = ({
     const totalAmendmentsAmount = amendments.reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
     const grandTotalAmount = baseAmountNum + totalAmendmentsAmount;
 
-    const handleSubmit = (e: FormEvent) => {
+    const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
         if (!contractNumber.trim() || !title.trim() || !startDate || !endDate || amount === '') {
             void appAlert(isFa ? 'لطفاً تمامی فیلدهای الزامی قرارداد را تکمیل نمایید.' : 'Please fill all required contract fields.');
@@ -176,11 +177,11 @@ export const ContractModal = ({
             isRejected: contract?.isRejected
         };
 
-        onSave(savedContract, ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'draft' ? 'draft' : 'sent');
-        onClose();
+        const ok = await onSave(savedContract, ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'draft' ? 'draft' : 'sent');
+        if (ok !== false) onClose();
     };
 
-    return (
+    return createPortal(
         React.createElement("div", { className: "modal-overlay", onClick: onClose },
             React.createElement("div", {
                 className: "modal-content",
@@ -268,7 +269,7 @@ export const ContractModal = ({
                             ),
                             React.createElement("div", { className: "form-group" },
                                 React.createElement("label", { htmlFor: "contractor-name", style: { fontWeight: 600 } },
-                                    isFa ? 'نام پیمانکار' : 'Contractor Name'
+                                    isFa ? "نام پیمانکار *" : "Contractor Name *"
                                 ),
                                 React.createElement("input", {
                                     type: "text",
@@ -351,7 +352,7 @@ export const ContractModal = ({
                                         }
                                     }, isFa ? `${toPersianDigits(amendments.length)} الحاقیه` : `${amendments.length} Amendments`)
                                 ),
-                                !isAddingAmendment && React.createElement("button", {
+                                !isAddingAmendment && !(contract && contract.isApproved === false) && React.createElement("button", {
                                     type: "button",
                                     onClick: handleOpenAddAmendment,
                                     style: {
@@ -543,7 +544,7 @@ export const ContractModal = ({
                 )
             )
         )
-    );
+    , document.body);
 };
 
 
@@ -560,7 +561,7 @@ export const InvoiceModal = ({
 }: {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (invoiceData: ProjectInvoice, mode?: 'draft' | 'sent') => void;
+    onSave: (invoiceData: ProjectInvoice, mode?: 'draft' | 'sent') => Promise<boolean> | void;
     invoice?: ProjectInvoice | null;
     contracts?: ProjectContract[];
     isEditing?: boolean;
@@ -582,7 +583,7 @@ export const InvoiceModal = ({
 
     const selectedContract = contracts.find(c => String(c.id) === String(contractId));
 
-    const handleSubmit = (e: FormEvent) => {
+    const handleSubmit = async (e: FormEvent) => {
         e.preventDefault();
         if (!invoiceNumber.trim() || !title.trim() || !startDate || !endDate || amount === '') {
             void appAlert(isFa ? 'لطفاً تمامی فیلدهای الزامی صورتحساب را پر کنید.' : 'Please fill all required invoice fields.');
@@ -602,11 +603,11 @@ export const InvoiceModal = ({
             submittedBy: invoice?.submittedBy
         };
 
-        onSave(savedInvoice, ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'draft' ? 'draft' : 'sent');
-        onClose();
+        const ok = await onSave(savedInvoice, ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'draft' ? 'draft' : 'sent');
+        if (ok !== false) onClose();
     };
 
-    return (
+    return createPortal(
         React.createElement("div", { className: "modal-overlay", onClick: onClose },
             React.createElement("div", {
                 className: "modal-content",
@@ -750,7 +751,7 @@ export const InvoiceModal = ({
                 )
             )
         )
-    );
+    , document.body);
 };
 
 
@@ -836,7 +837,7 @@ export const ProjectContractsTab = ({
     };
 
     const handleSaveContract = (savedContract: ProjectContract, mode?: 'draft' | 'sent') => {
-        void onSaveContract(savedContract, mode);
+        return onSaveContract(savedContract, mode);
     };
 
     const filteredContracts = contracts.filter(c => {
@@ -1214,7 +1215,7 @@ export const ProjectInvoicesTab = ({
     };
 
     const handleSaveInvoice = (savedInvoice: ProjectInvoice, mode?: 'draft' | 'sent') => {
-        void onSaveInvoice(savedInvoice, mode);
+        return onSaveInvoice(savedInvoice, mode);
     };
 
     const filteredInvoices = invoices.filter(inv => {
