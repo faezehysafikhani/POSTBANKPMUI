@@ -11,7 +11,7 @@ export function portalRoot(): HTMLElement {
     // Above the product's header (z-index 1020), side menu (100) and its own dialogs: everything drawn here (dialogs, menus)
     // must cover them. A positioned element with a z-index is also one stacking context for all that is drawn inside.
     root.style.position = 'relative';
-    root.style.zIndex = '1300';
+    root.style.zIndex = '100000';
     document.body.appendChild(root);
   }
   return root;

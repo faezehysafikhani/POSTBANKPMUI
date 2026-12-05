@@ -1,3 +1,4 @@
+import { persianText } from '../tmpb/utils/errorMessages';
 import * as React from 'react';
 import { withOperations } from '../operations/OperationService';
 import { ACTION_OPERATIONS } from '../operations/contextOperations';
@@ -38,7 +39,7 @@ export interface ActionsState {
 
 const ActionsContext = React.createContext<ActionsState>(null as unknown as ActionsState);
 
-const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message, code });
+const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message: persianText(message), code });
 
 /** Actions and their status requests as the backend holds them. Every change goes to the backend and the lists are read back after it. */
 export const ActionsProvider = ({ children }: { children: React.ReactNode }) => {

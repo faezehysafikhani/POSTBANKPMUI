@@ -1,3 +1,4 @@
+import { persianText } from '../tmpb/utils/errorMessages';
 import * as React from 'react';
 import { withOperations } from '../operations/OperationService';
 import { PROJECT_OPERATIONS } from '../operations/contextOperations';
@@ -134,7 +135,7 @@ export type SaveMode = 'draft' | 'sent';
 
 const ProjectsContext = React.createContext<ProjectsState>(null as unknown as ProjectsState);
 
-const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message, code });
+const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message: persianText(message), code });
 
 /** Workflow's status of an approval that still waits for a decision. */
 const WORKFLOW_IN_PROGRESS = 0;

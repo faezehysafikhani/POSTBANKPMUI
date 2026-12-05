@@ -1,3 +1,4 @@
+import { persianText } from '../tmpb/utils/errorMessages';
 import * as React from 'react';
 import { withOperations } from '../operations/OperationService';
 import { STRATEGY_OPERATIONS } from '../operations/contextOperations';
@@ -31,7 +32,7 @@ export interface StrategyState {
 
 const StrategyContext = React.createContext<StrategyState>(null as unknown as StrategyState);
 
-const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message, code });
+const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message: persianText(message), code });
 
 const LEVEL_NAME: Record<number, AlignmentLevel> = {
   [BackendAlignmentLevel.None]: 'None',

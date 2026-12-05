@@ -1,3 +1,4 @@
+import { persianText } from '../tmpb/utils/errorMessages';
 import * as React from 'react';
 import { withOperations } from '../operations/OperationService';
 import { GOVERNANCE_OPERATIONS } from '../operations/contextOperations';
@@ -86,7 +87,7 @@ interface GovernanceState {
 
 const GovernanceContext = React.createContext<GovernanceState>(null as unknown as GovernanceState);
 
-const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message, code });
+const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message: persianText(message), code });
 
 const DEFAULT_ACCESS: ProjectContractPermissions = { viewByAdmin: true, viewByPM: true, viewByTeam: true, manageByAdmin: true, manageByPM: true };
 

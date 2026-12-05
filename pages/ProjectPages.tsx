@@ -683,6 +683,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                     },
                     isReadOnly: !isPMOrOwnerOrAdmin,
+                    isManager: isPMOrOwnerOrAdmin,
                     currentUser: currentUser,
                     isModalOpen: isContractModalOpen,
                     onCloseModal: () => {
@@ -717,6 +718,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                     },
                     isReadOnly: !isPMOrOwnerOrAdmin,
+                    isManager: isPMOrOwnerOrAdmin,
                     currentUser: currentUser,
                     isModalOpen: isInvoiceModalOpen,
                     onCloseModal: () => {

@@ -1,3 +1,4 @@
+import { persianText } from '../tmpb/utils/errorMessages';
 import type { ContractAmendment, ContractFigures, Project, ProjectContract, ProjectInvoice } from '../types';
 import { BackendApprovalStatus } from '../services/backend/projects';
 import { BackendContractStatus, contractsApi } from '../services/backend/contracts';
@@ -18,7 +19,7 @@ export interface ContractDeps {
   instances: Map<string, string>;
 }
 
-const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message, code });
+const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message: persianText(message), code });
 
 /** A record the backend does not know yet carries the id the form gave it; the backend's ids are GUIDs. */
 const isStored = (id: string | number | undefined) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id);

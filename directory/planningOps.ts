@@ -1,3 +1,4 @@
+import { persianText } from '../tmpb/utils/errorMessages';
 import type { KanbanStatus, KanbanTask, ProgressUpdate, Project, ProjectActivity, ScheduleSnapshot } from '../types';
 import { agile, BackendBaselineKind, progressOverview, waterfall } from '../services/backend/planning';
 import { approvals } from '../services/backend/registers';
@@ -24,7 +25,7 @@ export interface PlanningDeps {
   taskOfUpdate: (updateId: string) => string | undefined;
 }
 
-const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message, code });
+const fail = (message?: string, code?: string): ProjectOutcome => ({ ok: false, message: persianText(message), code });
 
 /**
  * Everything the schedule, kanban and progress screens ask of the backend. Each write goes to the backend and the project's plan is read

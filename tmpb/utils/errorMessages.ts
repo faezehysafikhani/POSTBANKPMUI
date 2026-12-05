@@ -379,3 +379,9 @@ export function userErrorMessage(err: unknown, fallback: string = GENERIC_ERROR)
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   return hasPersian(message) ? message : fallback;
 }
+
+/** A backend message in Persian when it is a known one; otherwise as it came. */
+export function persianText(message: string | undefined): string | undefined {
+  if (!message) return message;
+  return message.split(/;\s*/).map((part) => translate(part) ?? part).join(' ');
+}

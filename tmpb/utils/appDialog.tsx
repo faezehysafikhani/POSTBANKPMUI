@@ -84,7 +84,7 @@ const Dialog: React.FC<{ request: Request }> = ({ request }) => {
     ? 'bg-rose-600 hover:bg-rose-700 focus:ring-rose-400'
     : 'bg-indigo-600 hover:bg-indigo-700 focus:ring-indigo-400';
   return (
-    <div dir="rtl" className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-xs" onMouseDown={(e) => { if (e.target === e.currentTarget && request.kind !== 'alert') finish(false); }}>
+    <div dir="rtl" style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }} className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-xs" onMouseDown={(e) => { if (e.target === e.currentTarget && request.kind !== 'alert') finish(false); }}>
       <div role={request.kind === 'alert' ? 'alertdialog' : 'dialog'} aria-modal="true" aria-label={request.message} data-app-dialog={request.kind}
         className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl">
         <form onSubmit={(e) => { e.preventDefault(); finish(true); }}>

@@ -653,7 +653,7 @@ export const InvoiceModal = ({
                                 }
                             },
                                 `${isFa ? 'مبلغ قرارداد انتخاب‌شده:' : 'Selected Contract Total:'} ${formatCurrencyAmount(
-                                    selectedContract.figures?.currentAmount ?? selectedContract.amount,
+                                    selectedContract.figures?.currentAmount || selectedContract.amount,
                                     isFa
                                 )}`
                             )
@@ -765,6 +765,7 @@ export const ProjectContractsTab = ({
     onSubmitContract,
     onDeleteContract,
     isReadOnly = false,
+    isManager = false,
     currentUser,
     isModalOpen: externalIsModalOpen,
     onCloseModal: externalOnCloseModal,
@@ -780,6 +781,7 @@ export const ProjectContractsTab = ({
     onSubmitContract?: (id: string) => void;
     onDeleteContract: (id: string) => void;
     isReadOnly?: boolean;
+    isManager?: boolean;
     currentUser?: User | null;
     isModalOpen?: boolean;
     onCloseModal?: () => void;
@@ -840,7 +842,10 @@ export const ProjectContractsTab = ({
         return onSaveContract(savedContract, mode);
     };
 
+    const canTouch = (x: { submittedBy?: string }) => isManager || !x.submittedBy || String(x.submittedBy) === String(currentUser?.id);
+    const seen = (x: { isDraft?: boolean; submittedBy?: string }) => !x.isDraft || canTouch(x);
     const filteredContracts = contracts.filter(c => {
+        if (!seen(c)) return false;
         if (!searchTerm) return true;
         const q = searchTerm.toLowerCase();
         return (c.contractNumber && c.contractNumber.toLowerCase().includes(q)) ||
@@ -1035,12 +1040,12 @@ export const ProjectContractsTab = ({
                                             </td>
                                             <td style={{ textAlign: 'center', padding: '0.45rem 0.6rem' }}>
                                                 <div style={{ display: 'inline-flex', gap: '3px' }}>
-                                                    {!isReadOnly && c.isDraft && onSubmitContract && (
+                                                    {!isReadOnly && canTouch(c) && c.isDraft && onSubmitContract && (
                                                         <button type="button" onClick={() => onSubmitContract(c.id)} className="action-icon" title={isFa ? 'ارسال برای تأیید' : 'Submit for approval'} style={{ padding: '3px', color: 'var(--primary-color, #02c754)' }}>
                                                             <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>send</span>
                                                         </button>
                                                     )}
-                                                    {!isReadOnly && (
+                                                    {!isReadOnly && canTouch(c) && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleOpenEdit(c)}
@@ -1051,7 +1056,7 @@ export const ProjectContractsTab = ({
                                                             <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>edit</span>
                                                         </button>
                                                     )}
-                                                    {!isReadOnly && (
+                                                    {!isReadOnly && canTouch(c) && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleDelete(c.id)}
@@ -1149,6 +1154,7 @@ export const ProjectInvoicesTab = ({
     onSubmitInvoice,
     onDeleteInvoice,
     isReadOnly = false,
+    isManager = false,
     currentUser,
     isModalOpen: externalIsModalOpen,
     onCloseModal: externalOnCloseModal,
@@ -1165,6 +1171,7 @@ export const ProjectInvoicesTab = ({
     onSubmitInvoice?: (invoice: ProjectInvoice) => void;
     onDeleteInvoice: (invoice: ProjectInvoice) => void;
     isReadOnly?: boolean;
+    isManager?: boolean;
     currentUser?: User | null;
     isModalOpen?: boolean;
     onCloseModal?: () => void;
@@ -1218,7 +1225,10 @@ export const ProjectInvoicesTab = ({
         return onSaveInvoice(savedInvoice, mode);
     };
 
+    const canTouch = (x: { submittedBy?: string }) => isManager || !x.submittedBy || String(x.submittedBy) === String(currentUser?.id);
+    const seen = (x: { isDraft?: boolean; submittedBy?: string }) => !x.isDraft || canTouch(x);
     const filteredInvoices = invoices.filter(inv => {
+        if (!seen(inv)) return false;
         if (selectedContractFilter !== 'all' && inv.contractId !== selectedContractFilter) return false;
         if (!searchTerm) return true;
         const q = searchTerm.toLowerCase();
@@ -1401,12 +1411,12 @@ export const ProjectInvoicesTab = ({
                                         <td style={{ fontSize: '0.74rem', color: '#648b74', padding: '0.45rem 0.6rem' }}>{inv.description || '-'}</td>
                                         <td style={{ textAlign: 'center', padding: '0.45rem 0.6rem' }}>
                                             <div style={{ display: 'inline-flex', gap: '3px' }}>
-                                                {!isReadOnly && inv.isDraft && onSubmitInvoice && (
+                                                {!isReadOnly && canTouch(inv) && inv.isDraft && onSubmitInvoice && (
                                                     <button type="button" onClick={() => onSubmitInvoice(inv)} className="action-icon" title={isFa ? 'ارسال برای تأیید' : 'Submit for approval'} style={{ padding: '3px', color: 'var(--primary-color, #02c754)' }}>
                                                         <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>send</span>
                                                     </button>
                                                 )}
-                                                {!isReadOnly && (
+                                                {!isReadOnly && canTouch(inv) && (
                                                     <button
                                                         type="button"
                                                         onClick={() => handleOpenEdit(inv)}
@@ -1417,7 +1427,7 @@ export const ProjectInvoicesTab = ({
                                                         <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>edit</span>
                                                     </button>
                                                 )}
-                                                {!isReadOnly && (
+                                                {!isReadOnly && canTouch(inv) && (
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDelete(inv)}
