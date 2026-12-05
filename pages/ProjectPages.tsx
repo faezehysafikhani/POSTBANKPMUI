@@ -1,5 +1,7 @@
 import { useProjectPermissions } from '../components/projectAccess/useProjectPermissions';
-import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
+import { appAlert, appChoice, appConfirm } from '../tmpb/utils/appDialog';
+import { ProjectToolbar } from '../components/ProjectToolbar';
+import type { ToolbarAction } from '../components/ProjectToolbar';
 import { PortfolioCreateActions } from '../components/PortfolioCreateActions';
 import React, { useState, useContext, useEffect, useMemo, useCallback, MouseEvent, ReactElement, Fragment, useRef, ChangeEvent } from 'react';
 import { motion, AnimatePresence, animate } from 'framer-motion';
@@ -62,8 +64,19 @@ const TAB_SECTIONS: Record<string, ProjectSection[]> = {
     // contracts and invoices: read by the effect below that refreshes the contract figures when those tabs open
 };
 
-export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate, onSaveProject, onUpdateProject, onCheckProject, existingProject, calendars, setInfoModal, progressUpdates, onAddKanbanStatusUpdate, actions, owningUnits, projectStatuses, fromPage, initialTab, currentUser, onSaveAction, projects = [] }: {
+/** The fields the charter tab edits and saves (the ones the backend's charter save takes, plus the status and sprint count that go with it). */
+const CHARTER_FIELDS = ['name', 'code', 'projectManagerId', 'ownerId', 'owningUnit', 'calendarId', 'startDate', 'endDate', 'cost', 'goal', 'requirements', 'constraintsAndAssumptions', 'description', 'status', 'sprintCount', 'approver1Id'] as const;
+const charterOf = (project: Partial<Project>): Partial<Project> => Object.fromEntries(CHARTER_FIELDS.map(key => [key, (project as any)[key]])) as Partial<Project>;
+/** Dirty means a value really differs from the last saved (or initial) one: empty, null and undefined are the same "nothing". */
+const sameCharter = (a: Partial<Project>, b: Partial<Project>): boolean => CHARTER_FIELDS.every(key => String((a as any)[key] ?? '') === String((b as any)[key] ?? ''));
+const teamKey = (ids?: ReadonlyArray<string | number>): string => JSON.stringify([...(ids ?? [])].map(String).sort());
+
+export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate, onSaveProject, onUpdateProject, onCheckProject, existingProject, calendars, setInfoModal, progressUpdates, onAddKanbanStatusUpdate, actions, owningUnits, projectStatuses, fromPage, initialTab, currentUser, onSaveAction, projects = [], onSaveCharter, outputActions }: {
     formActions?: React.ReactNode,
+    /** Print / PDF of the form: shown in the toolbar under the tabs. */
+    outputActions?: React.ReactNode,
+    /** The charter tab's own save: only the charter goes to the backend (see App.handleSaveCharter). */
+    onSaveCharter?: (project: Project, mode: 'draft' | 'sent') => Promise<{ ok: boolean; project?: Project }>,
     projectType: ProjectType;
     users: User[];
     onNavigate: (page: string, context?: any) => void;
@@ -130,9 +143,20 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
     const [editingInvoice, setEditingInvoice] = useState<ProjectInvoice | null>(null);
     useEffect(() => {
-        if (existingProject) {
+        if (!existingProject)
+            return;
+        // (While this page is itself saving the charter, a project that appears is the draft it is creating - not another one being opened.)
+        if (!saveInProgress.current && existingProject.id !== appliedId.current && existingProject.id !== projectDataRef.current.id) {
+            // Another project was opened: the page starts from it.
+            appliedId.current = existingProject.id;
             setProjectData(existingProject);
+            baseline.current = { charter: charterOf(existingProject), team: teamKey(existingProject.teamMemberIds) };
+            return;
         }
+        // The same project (a fresh copy of it after a save, or the draft this page just created): the page's own edits - the charter being
+        // typed, a team picked but not saved yet - stay as they are; only what the backend decides about the approval is taken.
+        appliedId.current = existingProject.id;
+        setProjectData(prev => ({ ...prev, approvalStatus: existingProject.approvalStatus, approvalComment: existingProject.approvalComment, approvalHistory: existingProject.approvalHistory }));
     }, [existingProject]);
     useEffect(() => {
         if (initialTab) {
@@ -144,42 +168,130 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         setProjectData(prev => ({ ...prev, [field]: value }));
     }, []);
     const saveInProgress = useRef(false);
+    const [savingCharter, setSavingCharter] = useState(false);
+    const [savingTeam, setSavingTeam] = useState(false);
+    const fa0 = language === 'fa';
+    const { can: canDo } = useAuth();
+    // What each tab last saved (or started with). A tab is "dirty" only when its own values differ from that: loading a project, opening the
+    // form or filling in defaults is not a change, and saving one tab never moves another tab's baseline.
+    const baseline = useRef<{ charter: Partial<Project>; team: string } | null>(null);
+    if (baseline.current === null)
+        baseline.current = { charter: charterOf(projectData), team: teamKey(projectData.teamMemberIds) };
+    const charterDirty = !sameCharter(projectData, baseline.current.charter);
+    const teamDirty = teamKey(projectData.teamMemberIds) !== baseline.current.team;
+    const projectDataRef = useRef(projectData);
+    projectDataRef.current = projectData;
+    const teamDirtyRef = useRef(false);
+    teamDirtyRef.current = teamDirty;
+    const appliedId = useRef<string | undefined>(existingProject?.id);
+    const scheduleSaveRef = useRef<(() => Promise<void> | void) | null>(null);
+    const settingsSaveRef = useRef<(() => Promise<void> | void) | null>(null);
 
-    const handleSaveOrUpdateProject = async (e: MouseEvent<HTMLButtonElement>, action: 'save_draft' | 'send' | 'update') => {
-        e.preventDefault();
-        if (saveInProgress.current) return;
+    /** The project exists on the backend now (created, or created but not sent): the page keeps working on that one and holds its real id. */
+    const adoptSaved = (saved: Project, sent: Partial<Project>) => {
+        setProjectData(prev => ({ ...prev, id: saved.id, code: saved.code || prev.code, approvalStatus: saved.approvalStatus ?? prev.approvalStatus }));
+        if (baseline.current)
+            baseline.current = { ...baseline.current, charter: charterOf({ ...sent, code: saved.code || sent.code }) };
+    };
 
+    /**
+     * The charter tab's own save. A draft stores ONLY the charter (a new project gets its real id here and nothing else is saved or
+     * started); "sent" also sends the charter for approval. The team, registers, plan, contracts ... have their own saves.
+     */
+    const saveCharter = async (mode: 'draft' | 'sent'): Promise<boolean> => {
+        if (saveInProgress.current || !onSaveCharter)
+            return false;
+        if (!projectData.name?.trim()) {
+            setInfoModal({ title: t('error'), message: fa0 ? 'نام پروژه را وارد کنید.' : 'Enter the project name.' });
+            setActiveTab('charter');
+            return false;
+        }
         saveInProgress.current = true;
+        setSavingCharter(true);
         try {
-            if (onCheckProject) {
+            if (mode === 'sent' && onCheckProject) {
                 const checked = await onCheckProject(projectData as Project);
                 if (!checked.ok) {
                     setInfoModal({ title: t('error'), message: projectErrorText({ code: checked.code ?? '', message: checked.message ?? '' }, language, t('projectNameExists')) });
                     setActiveTab('charter');
-                    return;
+                    return false;
                 }
             }
-
             const project = { id: '', ...projectData } as Project;
-            const mode = action === 'send' ? 'sent' : 'draft';
-            if (mode === 'sent') project.submissionDate = getISODateTimeString();
-
-            if (!isEditing) {
-                if (mode === 'draft') project.approvalStatus = 'Draft';
-                await onSaveProject(project, mode);
+            if (mode === 'sent')
+                project.submissionDate = getISODateTimeString();
+            if (!projectData.id && mode === 'draft')
+                project.approvalStatus = 'Draft';
+            const result = await onSaveCharter(project, mode);
+            if (result.project?.id)
+                adoptSaved(result.project, project);
+            return result.ok;
+        }
+        catch {
+            setInfoModal({ title: t('error'), message: fa0 ? 'ثبت پروژه انجام نشد. دوباره تلاش کنید.' : 'Could not save the project. Please try again.' });
+            return false;
+        }
+        finally {
+            saveInProgress.current = false;
+            setSavingCharter(false);
+        }
+    };
+    const sendCharter = async () => {
+        // Sending the charter goes back to the portfolio: a team picked here but not saved would be lost without a word.
+        if (teamDirty && !(await appConfirm(fa0 ? 'تیم پروژه هنوز ذخیره نشده و با ارسال منشور از دست می‌رود. ادامه می‌دهید؟' : 'The team has not been saved and would be lost. Continue?')))
+            return;
+        await saveCharter('sent');
+    };
+    /** The team tab's own save: only the team goes to the backend, and only for a project that exists. */
+    const saveTeamOnly = async () => {
+        if (saveInProgress.current)
+            return;
+        if (!projectData.id) {
+            setInfoModal({ title: t('error'), message: fa0 ? 'برای ذخیره‌ی تیم، ابتدا منشور پروژه را به‌صورت پیش‌نویس ذخیره کنید. انتخاب‌های شما تا آن زمان در همین صفحه می‌ماند.' : 'Save the charter as a draft first; your selection stays on this page meanwhile.' });
+            return;
+        }
+        saveInProgress.current = true;
+        setSavingTeam(true);
+        try {
+            const ids = (projectData.teamMemberIds ?? []).map(String);
+            const outcome = await registers.saveTeam(projectData.id, ids);
+            if (!outcome.ok) {
+                setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                 return;
             }
-
-            const stayOnPage = action === 'update' && ['schedule', 'team', 'charter'].includes(activeTab);
-            await onUpdateProject(project, mode, stayOnPage);
-        } catch {
-            setInfoModal({
-                title: t('error'),
-                message: language === 'fa' ? 'ثبت پروژه انجام نشد. دوباره تلاش کنید.' : 'Could not save the project. Please try again.',
-            });
-        } finally {
-            saveInProgress.current = false;
+            if (baseline.current)
+                baseline.current = { ...baseline.current, team: teamKey(ids) };
         }
+        finally {
+            saveInProgress.current = false;
+            setSavingTeam(false);
+        }
+    };
+    // The charter is the only tab that warns before it is left (the other tabs save themselves as they are used).
+    const switchTab = async (target: string) => {
+        if (target === activeTab || saveInProgress.current)
+            return;
+        if (activeTab === 'charter' && charterDirty) {
+            const approved = projectData.approvalStatus === 'Approved';
+            // Only a charter that is still a draft (or was rejected) can be stored as a draft: saving an approved one can restart its approval,
+            // and the project's own permission (or the global right to create a project) must allow the save.
+            const mayDraft = !approved && !isPendingApproval && !!onSaveCharter && (projectData.id ? mayIn('Projects.Edit') : canDo('Projects.Create'));
+            const message = mayDraft
+                ? 'تغییرات منشور پروژه هنوز ذخیره نشده است. آیا می‌خواهید تغییرات به‌صورت پیش‌نویس ذخیره شوند؟'
+                : 'تغییرات منشور پروژه هنوز ذخیره نشده است و این منشور را نمی‌توان به‌صورت پیش‌نویس ذخیره کرد (تأییدشده است یا اجازه‌ی ذخیره ندارید). با «ادامه بدون ذخیره» این تغییرات کنار گذاشته می‌شوند.';
+            const choice = await appChoice('تغییرات ذخیره‌نشده', message, mayDraft ? ['ذخیره پیش‌نویس', 'ادامه بدون ذخیره'] : ['ادامه بدون ذخیره']);
+            if (choice === null)
+                return; // closed without choosing: stay, keep what was typed, send nothing
+            if (mayDraft && choice === 0) {
+                if (!(await saveCharter('draft')))
+                    return; // refused or failed: stay on the charter with everything that was typed
+            }
+            else {
+                // Continue without saving: the charter goes back to what was last saved (the other tabs are not touched).
+                setProjectData(prev => ({ ...prev, ...baseline.current!.charter }));
+            }
+        }
+        setActiveTab(target);
     };
     // --- Modal Handlers ---
     // The registers live on the backend: each handler sends the change there and the project is refreshed with what it now holds.
@@ -198,8 +310,12 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     useEffect(() => {
         if (!liveProject)
             return;
+        // The team the backend holds is shown unless the person has changed it here and not saved it yet.
+        if (!teamDirtyRef.current && liveProject.teamMemberIds && baseline.current)
+            baseline.current = { ...baseline.current, team: teamKey(liveProject.teamMemberIds) };
         setProjectData(prev => ({
             ...prev,
+            ...(!teamDirtyRef.current && liveProject.teamMemberIds ? { teamMemberIds: liveProject.teamMemberIds } : {}),
             risks: liveProject.risks,
             stakeholders: liveProject.stakeholders,
             statusUpdates: liveProject.statusUpdates,
@@ -227,7 +343,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         liveProject?.timeWeightFactor, liveProject?.costWeightFactor, liveProject?.complexityWeightFactor, liveProject?.scheduleSnapshots,
         liveProject?.progressFigures, liveProject?.scheduleInfo, liveProject?.risks, liveProject?.stakeholders, liveProject?.statusUpdates, liveProject?.delayReasons, liveProject?.documents,
         liveProject?.riskDefinitions, liveProject?.riskMatrixColors, liveProject?.stakeholderStrategies,
-        liveProject?.contracts, liveProject?.invoices, liveProject?.contractsSummary]);
+        liveProject?.contracts, liveProject?.invoices, liveProject?.contractsSummary, liveProject?.teamMemberIds]);
     // Each tab reads what it shows when it opens (and only then): the charter needs nothing beyond the project itself.
     // Parts already read are not read again; the status tab needs the plan too (its reports carry the progress figures).
     const actionsState = useActions();
@@ -456,7 +572,6 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     }, [t, projectType, projectSections, language]);
     const backIcon = language === 'fa' ? 'arrow_forward' : 'arrow_back';
     // M7: the same rule as the backend - the manager, the owner, or someone allowed to manage every project (Projects.ManageAll).
-    const { can: canDo } = useAuth();
     const isPMOrOwnerOrAdmin = !!(currentUser && (currentUser.role === 'Admin' || canDo('Projects.ManageAll') ||
         String(projectData.projectManagerId) === String(currentUser.id) ||
         String(projectData.ownerId || 1) === String(currentUser.id)));
@@ -505,17 +620,25 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                 return isSubmitter || isAdmin || isPM || isOwner || isApprover;
             });
         };
+        // A tab whose data lives on the backend under a project id: until the charter has been saved (as a draft) there is no project to ask
+        // for or to save into, so nothing is mounted, requested or sent - the person is told what to do instead. Nothing is created for them.
+        if (!projectData.id && activeTab !== 'charter' && activeTab !== 'team') {
+            return React.createElement("div", { className: "info-banner", role: "status", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: 'var(--secondary-color)', border: '1px solid var(--border-color)' } },
+                fa0 ? 'این بخش پس از ذخیره‌ی پیش‌نویس منشور پروژه قابل ثبت است. در تب «منشور پروژه» دکمه‌ی ذخیره را بزنید؛ پروژه بدون اطلاع شما ایجاد نمی‌شود و هیچ بخش دیگری هم خودکار ذخیره نمی‌شود.'
+                    : 'This section can be filled in once the charter has been saved as a draft. Use Save on the charter tab; nothing is created or saved for you.');
+        }
         switch (activeTab) {
             case 'charter':
                 // The backend refuses charter edits while the charter is with the approvers (project.pending_approval).
-                return React.createElement(Fragment, null, approvalNotice, React.createElement(ProjectCharterForm, { projectData: projectData, setProjectData: setProjectData, users: users, calendars: calendars, owningUnits: owningUnits, projectStatuses: projectStatuses, currentUser: currentUser, isReadOnly: !mayIn('Projects.Edit') || isPendingApproval, isEditing: isEditing }));
+                return React.createElement(Fragment, null, approvalNotice, React.createElement(ProjectCharterForm, { projectData: projectData, setProjectData: setProjectData, users: users, calendars: calendars, owningUnits: owningUnits, projectStatuses: projectStatuses, currentUser: currentUser, isReadOnly: !mayIn('Projects.Edit') || isPendingApproval, isEditing: isEditing, onAutoFill: (data: Partial<Project>) => { setProjectData(data); if (baseline.current) baseline.current = { ...baseline.current, charter: { ...baseline.current.charter, owningUnit: data.owningUnit } }; } }));
             case 'team':
-                return React.createElement(ProjectTeamTab, {
+                return React.createElement(Fragment, null, !projectData.id ? React.createElement("div", { className: "info-banner", role: "status", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: 'var(--secondary-color)', border: '1px solid var(--border-color)' } },
+                    fa0 ? 'پروژه هنوز ذخیره نشده است: انتخاب‌های شما در همین صفحه نگه داشته می‌شود و پس از ذخیره‌ی پیش‌نویس منشور، با دکمه‌ی ذخیره‌ی همین تب ذخیره می‌شود.' : 'The project is not saved yet: your selection is kept on this page and saved with this tab\'s Save once the charter exists.') : null, React.createElement(ProjectTeamTab, {
                     allUsers: users,
                     teamMemberIds: projectData.teamMemberIds || [],
                     onSaveTeam: handleSaveTeam,
                     isReadOnly: !mayIn('ProjectTeam.ManageMembers')
-                });
+                }));
             case 'risks':
                 return React.createElement(ProjectRisksTab, {
                     risks: getFilteredTabItems(projectData.risks || [], 'risks'),
@@ -642,7 +765,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                             users: users,
                             calendars: calendars,
                             isReadOnly: !mayIn('WaterfallActivities.Edit'),
-                            currentUser: currentUser
+                            currentUser: currentUser,
+                            saveRef: scheduleSaveRef
                         }));
                     }
                 }
@@ -671,7 +795,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         onViewSnapshot: (snapshot) => onNavigate('view_snapshot', { snapshot, calendar: projectCalendar, project: projectData as Project }),
                         currentUser: currentUser,
                         users: users,
-                        isReadOnly: !mayIn('Projects.Edit')
+                        isReadOnly: !mayIn('Projects.Edit'),
+                        saveRef: settingsSaveRef
                     });
                 }
                 break; // Fall through for placeholder
@@ -771,31 +896,61 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         }
     };
     const backTarget = fromPage || 'portfolio';
-    const renderProjectActions = () => {
-        if (isEditing && projectData.approvalStatus === 'Approved') {
-            return React.createElement(Fragment, null,
-            /* Contextual "Add" buttons first */
-            projectData.id && activeTab === 'risks' && allowedIn('Risks.Create') && (React.createElement("button", { onClick: () => { setEditingRisk(null); setIsRiskModalOpen(true); }, className: "action-button", title: t('addNewRisk'), "aria-label": t('addNewRisk') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'stakeholders' && allowedIn('Stakeholders.Create') && (React.createElement("button", { onClick: () => { setEditingStakeholder(null); setIsStakeholderModalOpen(true); }, className: "action-button", title: language === 'fa' ? 'افزودن ذینفع جدید' : 'Add New Stakeholder', "aria-label": language === 'fa' ? 'افزودن ذینفع جدید' : 'Add New Stakeholder' } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'contracts' && mayIn('Contracts.Create') && (React.createElement("button", { onClick: () => { setEditingContract(null); setIsContractModalOpen(true); }, className: "action-button", title: language === 'fa' ? 'ثبت قرارداد جدید' : 'New Contract', "aria-label": language === 'fa' ? 'ثبت قرارداد جدید' : 'New Contract' } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'invoices' && mayIn('Contracts.ManageInvoices') && (React.createElement("button", { onClick: () => { setEditingInvoice(null); setIsInvoiceModalOpen(true); }, className: "action-button", title: language === 'fa' ? 'ثبت صورتحساب جدید' : 'New Invoice', "aria-label": language === 'fa' ? 'ثبت صورتحساب جدید' : 'New Invoice' } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'status' && allowedIn('ProjectProgress.Create') && (React.createElement("button", { onClick: () => { setEditingStatus(null); setIsStatusModalOpen(true); }, className: "action-button", title: t('addStatus'), "aria-label": t('addStatus') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'docs' && allowedIn('ProjectDocuments.Upload') && (React.createElement("button", { onClick: () => setIsDocModalOpen(true), className: "action-button", title: t('addDocument'), "aria-label": t('addDocument') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'delays' && allowedIn('DelayReasons.Create') && (React.createElement("button", { onClick: () => { setEditingDelay(null); setIsDelayModalOpen(true); }, className: "action-button", title: language === 'fa' ? 'افزودن علت تاخیر' : 'Add Delay Reason', "aria-label": language === 'fa' ? 'افزودن علت تاخیر' : 'Add Delay Reason' } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'actions' && isPMOrOwnerOrAdmin && (React.createElement("button", { onClick: () => onNavigate('define_action', { relatedProject: projectData, fromProject: projectData.id }), className: "action-button", title: t('addRelatedAction'), "aria-label": t('addRelatedAction') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))),
-            /* Main "Update" button last */
-            isPMOrOwnerOrAdmin && (activeTab === 'charter' || activeTab === 'schedule' || activeTab === 'team') && React.createElement("button", { onClick: (e) => handleSaveOrUpdateProject(e, 'update'), className: "save-btn", title: t('updateProject'), "aria-label": t('updateProject') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "save")), React.createElement("button", {
-                className: "action-button no-print",
-                onClick: () => exportDashboardToLandscapePdf(`${projectData.name || 'Project'}_${activeTab}`),
-                title: language === 'fa' ? 'خروجی PDF' : 'Export to PDF',
-                style: { padding: '0.6rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#ef4444', border: 'none', color: '#fff', borderRadius: '8px' }
-            }, React.createElement("span", { className: "material-symbols-outlined", style: { color: '#fff' } }, "picture_as_pdf")));
+    // The toolbar under the tabs. It shows the buttons of the tab that is open and nothing else: each button calls that tab's own handler and
+    // is shown under that tab's own permission (the same checks the header buttons had). A tab with no such operation has no such button.
+    const buildToolbar = (): ToolbarAction[] => {
+        const hasId = !!projectData.id;
+        const approvedEdit = isEditing && projectData.approvalStatus === 'Approved';
+        const addTitle = (key: TranslationKey | null, fallbackFa: string, fallbackEn: string) => key ? t(key) : (fa0 ? fallbackFa : fallbackEn);
+        const add = (key: string, title: string, onClick: () => void): ToolbarAction => ({ key, kind: 'add', icon: 'add', title, onClick });
+        const adds: ToolbarAction[] = [];
+        if (hasId) {
+            if (activeTab === 'risks' && allowedIn('Risks.Create'))
+                adds.push(add('add-risk', addTitle('addNewRisk', '', ''), () => { setEditingRisk(null); setIsRiskModalOpen(true); }));
+            if (activeTab === 'stakeholders' && allowedIn('Stakeholders.Create'))
+                adds.push(add('add-stakeholder', addTitle(null, 'افزودن ذینفع جدید', 'Add New Stakeholder'), () => { setEditingStakeholder(null); setIsStakeholderModalOpen(true); }));
+            if (activeTab === 'contracts' && mayIn('Contracts.Create'))
+                adds.push(add('add-contract', addTitle(null, 'ثبت قرارداد جدید', 'New Contract'), () => { setEditingContract(null); setIsContractModalOpen(true); }));
+            if (activeTab === 'invoices' && mayIn('Contracts.ManageInvoices'))
+                adds.push(add('add-invoice', addTitle(null, 'ثبت صورتحساب جدید', 'New Invoice'), () => { setEditingInvoice(null); setIsInvoiceModalOpen(true); }));
+            if (activeTab === 'status' && allowedIn('ProjectProgress.Create'))
+                adds.push(add('add-status', addTitle('addStatus', '', ''), () => { setEditingStatus(null); setIsStatusModalOpen(true); }));
+            if (activeTab === 'docs' && allowedIn('ProjectDocuments.Upload'))
+                adds.push(add('add-document', addTitle('addDocument', '', ''), () => setIsDocModalOpen(true)));
+            if (activeTab === 'delays' && allowedIn('DelayReasons.Create'))
+                adds.push(add('add-delay', addTitle(null, 'افزودن علت تاخیر', 'Add Delay Reason'), () => { setEditingDelay(null); setIsDelayModalOpen(true); }));
+            if (activeTab === 'actions' && isPMOrOwnerOrAdmin)
+                adds.push(add('add-action', addTitle('addRelatedAction', '', ''), () => onNavigate('define_action', { relatedProject: projectData, fromProject: projectData.id })));
         }
-        else {
-            return React.createElement(Fragment, null,
-            /* Main buttons first for draft/new projects */
-            isPMOrOwnerOrAdmin && !isPendingApproval && React.createElement("button", { onClick: (e) => handleSaveOrUpdateProject(e, isEditing ? 'update' : 'save_draft'), className: "save-btn", title: isEditing ? t('updateProject') : t('saveInformation'), "aria-label": isEditing ? t('updateProject') : t('saveInformation') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "save")), isPMOrOwnerOrAdmin && projectData.approvalStatus !== 'Pending Approval' && React.createElement("button", { onClick: (e) => handleSaveOrUpdateProject(e, 'send'), className: "action-button send-approval-btn", disabled: false, title: false ? (language === 'fa' ? 'در حال صحه‌سنجی هوشمند...' : 'Validating Charter...') : t('sendForApproval'), "aria-label": false ? (language === 'fa' ? 'در حال صحه‌سنجی هوشمند...' : 'Validating Charter...') : t('sendForApproval') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: `material-symbols-outlined ${false ? 'spin' : ''}` }, false ? "sync" : "send")), React.createElement("button", {
-                className: "action-button no-print",
-                onClick: () => exportDashboardToLandscapePdf(`${projectData.name || 'Project'}_${activeTab}`),
-                title: language === 'fa' ? 'خروجی PDF' : 'Export to PDF',
-                style: { padding: '0.6rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#ef4444', border: 'none', color: '#fff', borderRadius: '8px' }
-            }, React.createElement("span", { className: "material-symbols-outlined", style: { color: '#fff' } }, "picture_as_pdf")),
-            /* Contextual "Add" buttons after main actions */
-            projectData.id && activeTab === 'risks' && allowedIn('Risks.Create') && (React.createElement("button", { onClick: () => { setEditingRisk(null); setIsRiskModalOpen(true); }, className: "action-button", title: t('addNewRisk'), "aria-label": t('addNewRisk') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'stakeholders' && allowedIn('Stakeholders.Create') && (React.createElement("button", { onClick: () => { setEditingStakeholder(null); setIsStakeholderModalOpen(true); }, className: "action-button", title: language === 'fa' ? 'افزودن ذینفع جدید' : 'Add New Stakeholder', "aria-label": language === 'fa' ? 'افزودن ذینفع جدید' : 'Add New Stakeholder' } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'contracts' && mayIn('Contracts.Create') && (React.createElement("button", { onClick: () => { setEditingContract(null); setIsContractModalOpen(true); }, className: "action-button", title: language === 'fa' ? 'ثبت قرارداد جدید' : 'New Contract', "aria-label": language === 'fa' ? 'ثبت قرارداد جدید' : 'New Contract' } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'invoices' && mayIn('Contracts.ManageInvoices') && (React.createElement("button", { onClick: () => { setEditingInvoice(null); setIsInvoiceModalOpen(true); }, className: "action-button", title: language === 'fa' ? 'ثبت صورتحساب جدید' : 'New Invoice', "aria-label": language === 'fa' ? 'ثبت صورتحساب جدید' : 'New Invoice' } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'status' && allowedIn('ProjectProgress.Create') && (React.createElement("button", { onClick: () => { setEditingStatus(null); setIsStatusModalOpen(true); }, className: "action-button", title: t('addStatus'), "aria-label": t('addStatus') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'docs' && allowedIn('ProjectDocuments.Upload') && (React.createElement("button", { onClick: () => setIsDocModalOpen(true), className: "action-button", title: t('addDocument'), "aria-label": t('addDocument') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'delays' && allowedIn('DelayReasons.Create') && (React.createElement("button", { onClick: () => { setEditingDelay(null); setIsDelayModalOpen(true); }, className: "action-button", title: language === 'fa' ? 'افزودن علت تاخیر' : 'Add Delay Reason', "aria-label": language === 'fa' ? 'افزودن علت تاخیر' : 'Add Delay Reason' } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))), projectData.id && activeTab === 'actions' && isPMOrOwnerOrAdmin && (React.createElement("button", { onClick: () => onNavigate('define_action', { relatedProject: projectData, fromProject: projectData.id }), className: "action-button", title: t('addRelatedAction'), "aria-label": t('addRelatedAction') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "add"))));
+        // Save / send: only this tab's own operation.
+        const own: ToolbarAction[] = [];
+        if (activeTab === 'charter' && isPMOrOwnerOrAdmin && !isPendingApproval) {
+            // A new project is created under the global right to create projects; an existing one under the project's own edit / submit rights.
+            if (hasId ? mayIn('Projects.Edit') : canDo('Projects.Create'))
+                own.push({ key: 'save', kind: 'save', icon: 'save', title: isEditing ? t('updateProject') : t('saveInformation'), onClick: () => void saveCharter('draft'), busy: savingCharter });
+            if (!approvedEdit && (hasId ? mayIn('Projects.Submit') : canDo('Projects.Create')))
+                own.push({ key: 'send', kind: 'send', icon: 'send', title: t('sendForApproval'), onClick: () => void sendCharter(), busy: savingCharter });
         }
+        else if (activeTab === 'team' && isPMOrOwnerOrAdmin && mayIn('ProjectTeam.ManageMembers')) {
+            own.push({
+                key: 'save', kind: 'save', icon: 'save', title: hasId ? t('updateProject') : (fa0 ? 'برای ذخیره‌ی تیم، ابتدا منشور پروژه را به‌صورت پیش‌نویس ذخیره کنید' : 'Save the charter as a draft first'),
+                onClick: () => void saveTeamOnly(), disabled: !hasId || !teamDirty, busy: savingTeam
+            });
+        }
+        else if (activeTab === 'schedule' && hasId && projectData.type === 'waterfall' && mayIn('WaterfallActivities.Edit')) {
+            // The schedule saves its cells as they are typed; the button sends the ones still waiting (nothing else is saved).
+            own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void scheduleSaveRef.current?.() });
+        }
+        else if (activeTab === 'settings' && hasId && projectData.type === 'waterfall' && mayIn('Projects.Edit')) {
+            own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void settingsSaveRef.current?.() });
+        }
+        // The old red PDF button only when the form has no print / PDF of its own (they are shown first in the toolbar when it has).
+        const pdf: ToolbarAction[] = outputActions ? [] : [{
+            key: 'pdf', kind: 'pdf', icon: 'picture_as_pdf', title: fa0 ? 'خروجی PDF' : 'Export to PDF',
+            onClick: () => exportDashboardToLandscapePdf(`${projectData.name || 'Project'}_${activeTab}`)
+        }];
+        // Same order as the header had: an approved project - the add buttons, then save, then PDF; the others - save and send, PDF, then add.
+        return approvedEdit ? [...adds, ...own, ...pdf] : [...own, ...pdf, ...adds];
     };
     return (React.createElement("div", { className: "content-container creation-form" }, isRiskModalOpen && React.createElement(RiskModal, {
         isOpen: isRiskModalOpen,
@@ -829,20 +984,16 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         activities: [...(projectData.schedule ?? []).map(a => ({ id: a.id, name: a.name })), ...(projectData.kanbanTasks ?? []).map(k => ({ id: k.id, name: k.description }))]
     }), React.createElement("div", { className: "page-header", style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' } }, React.createElement("h2", { style: { margin: 0 } }, isEditing
         ? (projectData.name || (language === 'fa' ? `ویرایش ${t(projectTypeTranslations[projectType])}` : `${t('edit')} ${t(projectTypeTranslations[projectType])}`))
-        : (language === 'fa' ? `${t(projectTypeTranslations[projectType])} جدید` : `${t('newProject')} ${t(projectTypeTranslations[projectType])}`)), React.createElement("div", { className: "page-header-actions form-header-actions", style: { display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' } }, formActions, renderProjectActions(), React.createElement("button", { onClick: () => onNavigate(backTarget), className: "back-button", title: isEditing ? t('backToPortfolio') : t('backToProjectTypes'), "aria-label": isEditing ? t('backToPortfolio') : t('backToProjectTypes') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, backIcon)))), React.createElement("nav", { className: "tabs-nav" }, projectTabs.map(tab => {
-        const isCharter = tab.id === 'charter';
-        let isDisabled = !isCharter && !projectData.id;
-        let disabledTitle = isDisabled ? t('charterSaveFirst') : '';
+        : (language === 'fa' ? `${t(projectTypeTranslations[projectType])} جدید` : `${t('newProject')} ${t(projectTypeTranslations[projectType])}`)), React.createElement("div", { className: "page-header-actions form-header-actions", style: { display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' } }, formActions, React.createElement("button", { onClick: () => onNavigate(backTarget), className: "back-button", title: isEditing ? t('backToPortfolio') : t('backToProjectTypes'), "aria-label": isEditing ? t('backToPortfolio') : t('backToProjectTypes') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, backIcon)))), React.createElement("nav", { className: "tabs-nav" }, projectTabs.map(tab => {
+        // No tab is locked just because the project has no id yet; what each one can do without a project is explained inside it.
         return React.createElement("button", {
             key: tab.id,
             className: `tab-item ${activeTab === tab.id ? 'active' : ''}`,
-            onClick: () => setActiveTab(tab.id),
+            onClick: () => void switchTab(tab.id),
             role: "tab",
-            "aria-selected": activeTab === tab.id,
-            disabled: isDisabled,
-            title: disabledTitle
+            "aria-selected": activeTab === tab.id
         } as React.HTMLAttributes<HTMLButtonElement>, tab.name);
-    })), React.createElement("div", { className: "tab-content" }, renderActiveTabContent())));
+    })), React.createElement(ProjectToolbar, { tabId: activeTab, actions: buildToolbar(), outputs: outputActions }), React.createElement("div", { className: "tab-content" }, renderActiveTabContent())));
 };
 // --- ProjectPortfolioPage ---
 export const ProjectPortfolioPage = ({ currentUser, onNavigate, onDeleteProject, onDeleteAction }: {

@@ -86,6 +86,14 @@ interface ProjectsState extends PlanningOps, ContractOps {
   /** Creates the project and, when `submit` is set, sends it for approval. The backend decides the approval outcome. */
   saveProject: (project: Project, submit: boolean) => Promise<ProjectOutcome>;
   updateProject: (project: Project, submit: boolean) => Promise<ProjectOutcome>;
+  /**
+   * The charter tab's own save: creates (no id) or updates the project's CHARTER only - the team, the registers and the plan are not
+   * touched (each has its own save) - and, when `submit` is set, sends the charter for approval. Without `submit` nothing is sent and
+   * no approval is started by this call itself.
+   */
+  saveCharter: (project: Project, submit: boolean) => Promise<ProjectOutcome>;
+  /** The team tab's own save: sets the project's team (members) on the backend and reads it back. Nothing else is saved. */
+  saveTeam: (projectId: string, memberIds: string[]) => Promise<ProjectOutcome>;
   changeStatus: (id: string, status: WorkStatus) => Promise<ProjectOutcome>;
   deleteProject: (id: string) => Promise<Outcome>;
 
@@ -580,8 +588,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   }, [directory.unitIdByPath]);
 
   /** Applies the team and, when asked, the approval submission to a project the backend already holds. */
-  const finish = React.useCallback(async (id: string, project: Project, submit: boolean): Promise<ProjectOutcome> => {
-    if (tenantId) {
+  const finish = React.useCallback(async (id: string, project: Project, submit: boolean, withTeam = true): Promise<ProjectOutcome> => {
+    if (tenantId && withTeam) {
       const team = await projectTeam.set(tenantId, id, (project.teamMemberIds ?? []).map(String));
       if (!team.ok) {
         await refreshProjectList();
@@ -889,6 +897,49 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       }
 
       return finish(project.id, project, submit);
+    },
+
+    saveCharter: async (project, submit) => {
+      const body = bodyOf(project);
+      if (!body) return fail('واحد سازمانی انتخاب‌شده پیدا نشد.');
+      if (!project.id) {
+        if (!tenantId) return fail();
+        const created = await projectsApi.create(tenantId, backendTypeOf(project.type), body);
+        if (!created.ok || !created.value) return fail(created.error?.message, created.error?.code);
+        return finish(created.value.id, project, submit, false);
+      }
+
+      const updated = await projectsApi.update(project.id, body);
+      if (!updated.ok) return fail(updated.error?.message, updated.error?.code);
+      // The work status and the sprint count are the charter's own fields and keep their own calls (only when the form changed them).
+      const before = projects.find(p => p.id === project.id);
+      if (before && before.status !== project.status) {
+        const moved = await projectsApi.setStatus(project.id, backendStatusOf(project.status));
+        if (!moved.ok) {
+          await refreshProjectList();
+          return fail(moved.error?.message, moved.error?.code);
+        }
+      }
+      if (project.type === 'agile' && before && project.sprintCount && project.sprintCount !== before.sprintCount) {
+        const counted = await planningOps.setSprintCount(project.id, project.sprintCount);
+        if (!counted.ok) {
+          await refreshProjectList();
+          return fail(counted.message, counted.code);
+        }
+      }
+
+      return finish(project.id, project, submit, false);
+    },
+
+    saveTeam: async (projectId, memberIds) => {
+      if (!tenantId) return fail();
+      const team = await projectTeam.set(tenantId, projectId, memberIds);
+      if (!team.ok) return fail(team.error?.message, team.error?.code);
+      await refreshProjectList([projectId]);
+      // The team was just set: this project's team is read again (a list read before it holds the old one).
+      sectionsRead.current.get(projectId)?.delete('team');
+      await ensureProjectSection(projectId, 'team');
+      return { ok: true, project: projectsRef.current.find(p => p.id === projectId) };
     },
 
     changeStatus: async (id, status) => {

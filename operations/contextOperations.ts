@@ -33,6 +33,9 @@ export const PROJECT_OPERATIONS: Table = {
   // The project screens word these results themselves (draft saved / sent / activated / charter sent again): one notice, theirs.
   saveProject: (_project, submit) => ({ kind: submit ? 'submit' : 'create', title: submit ? 'در حال ثبت و ارسال پروژه...' : 'در حال ثبت پروژه...', successMessage: false, errorNotice: false }),
   updateProject: (_project, submit) => ({ kind: submit ? 'submit' : 'update', title: submit ? 'در حال ذخیره و ارسال پروژه...' : 'در حال به‌روزرسانی پروژه...', successMessage: false, errorNotice: false }),
+  // The charter tab's own save and the team tab's own save (the page words their results itself).
+  saveCharter: (_project, submit) => ({ kind: submit ? 'submit' : 'save', title: submit ? 'در حال ذخیره و ارسال منشور...' : 'در حال ذخیره پیش‌نویس منشور...', successMessage: false, errorNotice: false }),
+  saveTeam: op('save', { title: 'در حال ذخیره تیم پروژه...', successMessage: 'تیم پروژه ذخیره شد.' }),
   changeStatus: op('status', { title: 'در حال تغییر وضعیت پروژه...' }),
   deleteProject: op('delete', { title: 'در حال حذف پروژه...', successMessage: 'پروژه با موفقیت حذف شد.' }),
 

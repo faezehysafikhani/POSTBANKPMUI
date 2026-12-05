@@ -1210,12 +1210,14 @@ export const ProjectDocumentsTab = ({ documents, users, onEdit, onDelete, isRead
         })
         : React.createElement("tr", null, React.createElement("td", { colSpan: 9 + (hideApprovalStatus ? 0 : 1), style: { textAlign: 'center' } }, t('noDocuments')))))));
 };
-export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = false, currentUser }: {
+export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = false, currentUser, saveRef }: {
     project: Project;
     users: User[];
     calendars: any[];
     isReadOnly?: boolean;
     currentUser?: User | null;
+    /** The toolbar's save button asks this tab to send its pending edits now. */
+    saveRef?: React.MutableRefObject<(() => Promise<void> | void) | null>;
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     const [localSchedule, setLocalSchedule] = useState<ProjectActivity[]>(project.schedule || []);
@@ -1342,6 +1344,16 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         if (!report(outcome) || dirty.current.size === 0)
             resyncFromBackend();
     }, [registers, resyncFromBackend, language]);
+    // The toolbar's save: the edits typed a moment ago that are still waiting for their turn go to the backend now (nothing else is saved here).
+    const flushPending = useCallback(async () => {
+        const ids = [...dirty.current.keys()];
+        ids.forEach(id => { const timer = dirty.current.get(id)?.timer; if (timer) clearTimeout(timer); });
+        for (const id of ids)
+            await commit(id);
+    }, [commit]);
+    if (saveRef)
+        saveRef.current = flushPending;
+    useEffect(() => () => { if (saveRef) saveRef.current = null; }, [saveRef]);
     const handleUpdate = (id: string, field: keyof ProjectActivity, value: any) => {
         setLocalSchedule(prev => prev.map(act => act.id === id ? { ...act, [field]: value } : act));
         const entry = dirty.current.get(id) ?? { fields: new Set<keyof ProjectActivity>() };

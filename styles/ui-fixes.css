@@ -106,3 +106,7 @@ html[data-theme="dark"] #tmpb-portal-root .sp-tab:not(.is-active) { color: #a5b4
 html[data-theme="dark"] #tmpb-portal-root .sp-tab:not(.is-active):hover { background: #312e81; color: #fff; }
 html[data-theme="dark"] #tmpb-portal-root .sp-tab.is-active { background: #4f46e5; }
 .sp-tab-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #e11d48; color: #fff !important; font-size: .7rem; font-weight: 700; line-height: 1; }
+
+/* The project's toolbar: under the tab bar, above the tab's content, on the left (in RTL and LTR alike), always in the same place. */
+.project-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; width: fit-content; max-width: 100%; margin: 0 auto 10px 0; }
+@media print { .project-toolbar { display: none !important; } }
