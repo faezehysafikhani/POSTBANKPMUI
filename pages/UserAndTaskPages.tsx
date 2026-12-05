@@ -803,6 +803,8 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             tabId: 'risks' | 'status' | 'delays' | 'docs' | 'stakeholders' | 'contracts' | 'amendments' | 'invoices';
             tabLabel: string;
             itemId: string;
+            /** The workflow subject when it is not the item itself (a risk's response verification is its own approval). */
+            subjectId?: string;
             description: string;
             submitterName: string;
         }[] = [];
@@ -833,6 +835,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
                             tabId: 'risk_verification' as any,
                             tabLabel: language === 'fa' ? 'صحه گذاری پاسخ ریسک' : 'Risk Response Verification',
                             itemId: r.id,
+                            subjectId: r.verificationReportId,
                             description: `${language === 'fa' ? 'صحه گذاری اقدام: ' : 'Verify Action: '}${r.responsePlan} (${language === 'fa' ? 'وضعیت ثبت شده: ' : 'Status: '}${r.submittedResponseStatus || r.responseStatus})`,
                             submitterName: submitter?.username || r.assignedTo || 'N/A'
                         });
@@ -1209,10 +1212,14 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             });
         });
         // The submission date and the workflow subject come from the inbox the page already holds (no request per row).
-        const SUBJECT_TYPES: Record<string, string[]> = { project: ['Project'], schedule: ['ProjectSchedule'], risks: ['Risk', 'RiskResponse'], stakeholders: ['Stakeholder'], status: ['ProgressUpdate'], delays: ['DelayReason'], docs: ['ProjectDocument'] };
+        const SUBJECT_TYPES: Record<string, string[]> = { project: ['Project'], schedule: ['ProjectSchedule'], risks: ['Risk', 'RiskResponse'], stakeholders: ['Stakeholder'], status: ['ProgressUpdate'], delays: ['DelayReason'], docs: ['ProjectDocument'],
+            contracts: ['Contract'], amendments: ['ContractAddendum'], invoices: ['ContractInvoice'], risk_verification: ['RiskResponseStatus'],
+            waterfall: ['ActivityProgress', 'WaterfallActivity'], agile: ['AgileTaskStatus', 'AgileTask'] };
         const instanceByKey = new Map<string, (typeof governance.inbox)[number]>(governance.inbox.map(i => [`${i.subjectType}:${i.subjectId}`.toLowerCase(), i]));
         list.forEach(item => {
-            const subjectId = item.approvalType === 'schedule' ? item.rawItem.revisionId : item.approvalType === 'project' ? item.rawItem.id : item.rawItem?.itemId;
+            const subjectId = item.approvalType === 'schedule' ? item.rawItem.revisionId
+                : item.approvalType === 'project' || item.approvalType === 'waterfall' || item.approvalType === 'agile' ? item.rawItem.id
+                    : (item.approvalType as string) === 'risk_verification' ? item.rawItem?.subjectId : item.rawItem?.itemId;
             const types = SUBJECT_TYPES[item.approvalType];
             const found = types && subjectId ? types.map(type => ({ type, instance: instanceByKey.get(`${type}:${subjectId}`.toLowerCase()) })).find(x => x.instance) : undefined;
             item.submittedAt = found?.instance?.createdAtUtc ?? item.rawItem?.submissionDate ?? null;

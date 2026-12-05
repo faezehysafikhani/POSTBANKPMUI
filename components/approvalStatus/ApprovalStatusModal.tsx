@@ -79,6 +79,7 @@ export const WorkflowHistoryTimeline = ({ request }: { request: BackendApprovalR
 export const ApprovalStatusModal = ({ context, onClose }: { context: ApprovalStatusContext; onClose: () => void }) => {
   const [data, setData] = useState<BackendApprovalStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retryable, setRetryable] = useState(true);
   const [loading, setLoading] = useState(true);
   const [chosen, setChosen] = useState<string | null>(null);
   const ticket = useRef(0);
@@ -93,7 +94,7 @@ export const ApprovalStatusModal = ({ context, onClose }: { context: ApprovalSta
       setData(result);
     } catch (e: any) {
       if (mine !== ticket.current) return;
-      setData(null); setError(e?.message || 'دریافت وضعیت تأیید انجام نشد.');
+      setData(null); setError(e?.message || 'دریافت وضعیت تأیید انجام نشد.'); setRetryable(e?.retryable !== false);
     } finally {
       if (mine === ticket.current) setLoading(false);
     }
@@ -120,7 +121,7 @@ export const ApprovalStatusModal = ({ context, onClose }: { context: ApprovalSta
         </div>
         <div className="modal-body aps-body">
           {loading && !data && <p className="aps-empty" role="status">در حال بارگذاری…</p>}
-          {error && <div className="aps-error" role="alert">{error} <button type="button" className="action-button" onClick={() => void load(true)}>تلاش مجدد</button></div>}
+          {error && <div className="aps-error" role="alert">{error} {retryable && <button type="button" className="action-button" onClick={() => void load(true)}>تلاش مجدد</button>}</div>}
           {!loading && !error && !request && <p className="aps-empty">برای این مورد درخواست تأییدی ثبت نشده است.</p>}
           {request && (<>
             {data && data.requests.length > 1 && (
