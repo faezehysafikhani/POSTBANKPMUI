@@ -182,7 +182,7 @@ export const OwningUnitTreeSelect = ({ value, onChange, owningUnits, disabled = 
         }, path);
     }) : rootNodes.length === 0 ? (React.createElement("div", { style: { padding: '0.75rem', textAlign: 'center', fontSize: '0.82rem', color: isDark ? '#94b8a3' : '#648b74' } }, "هیچ واحد مالکی ثبت نشده است")) : (rootNodes.map(node => renderNode(node, 0)))));
 };
-export const ProjectCharterForm = ({ projectData, setProjectData, users, calendars, owningUnits, projectStatuses, currentUser, isReadOnly = false, isProjectWorkflowEnabled, isEditing = false }: {
+export const ProjectCharterForm = ({ projectData, setProjectData, users, calendars, owningUnits, projectStatuses, currentUser, isReadOnly = false, isProjectWorkflowEnabled, isEditing = false, onAutoFill }: {
     projectData: Partial<Project>;
     setProjectData: (data: Partial<Project>) => void;
     users: User[];
@@ -193,6 +193,8 @@ export const ProjectCharterForm = ({ projectData, setProjectData, users, calenda
     isReadOnly?: boolean;
     isProjectWorkflowEnabled?: boolean;
     isEditing?: boolean;
+    /** Where the form puts a value it filled in by itself on load (the owner's only unit): the page does not count that as a change. */
+    onAutoFill?: (data: Partial<Project>) => void;
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     // Only people the user may give work to (organization chart: own company, own level or below); the manager the
@@ -214,7 +216,7 @@ export const ProjectCharterForm = ({ projectData, setProjectData, users, calenda
             names.unshift(parent.name);
             seen.add(parent.id);
         }
-        setProjectData({ ...projectData, owningUnit: names.join(' > ') });
+        (onAutoFill ?? setProjectData)({ ...projectData, owningUnit: names.join(' > ') });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [ownerUnitIds, allUnitNodes, isReadOnly]);
     const adminUsers = useMemo(() => users.filter(u => u.role === 'Admin'), [users]);

@@ -23,7 +23,8 @@ export const ProjectSettingsTab = ({
     onViewSnapshot,
     currentUser,
     users = [],
-    isReadOnly = false
+    isReadOnly = false,
+    saveRef
 }: {
     project: Project,
     calendar?: Calendar,
@@ -35,7 +36,9 @@ export const ProjectSettingsTab = ({
     onViewSnapshot: (snapshot: ScheduleSnapshot) => void,
     currentUser?: User | null,
     users?: User[],
-    isReadOnly?: boolean
+    isReadOnly?: boolean,
+    /** The toolbar's save button asks this tab to run its own save (the same one its section buttons run). */
+    saveRef?: React.MutableRefObject<(() => Promise<void> | void) | null>
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     const { theme } = useContext(ThemeContext);
@@ -188,6 +191,9 @@ export const ProjectSettingsTab = ({
             complexityWeightFactor
         });
     };
+
+    if (saveRef) saveRef.current = handleSave;
+    useEffect(() => () => { if (saveRef) saveRef.current = null; }, [saveRef]);
 
     const handleSaveSnapshotClick = () => {
         if (!snapshotName.trim()) {

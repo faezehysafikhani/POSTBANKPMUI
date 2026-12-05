@@ -338,6 +338,42 @@ const AppContent = () => {
             handleNavigate('portfolio');
         }
     };
+    /**
+     * The charter tab's own save (draft, or send for approval). Only the charter goes to the backend; the page stays where it is after a
+     * draft (a new project then holds its real id and the page's context is updated so a reload opens that draft), and goes back to the
+     * portfolio only after a send, as before.
+     */
+    const handleSaveCharter = async (project: Project, mode: 'draft' | 'sent'): Promise<{ ok: boolean; project?: Project }> => {
+        const wasNew = !project.id;
+        const before = projects.find(p => p.id === project.id);
+        const outcome = await projectsState.saveCharter(project, mode === 'sent');
+        if (outcome.project && (wasNew || !outcome.ok)) {
+            // The project exists on the backend now (created, or created but not sent): the page keeps working on that one, never a second copy.
+            setPageContext((prev: any) => ({ ...(prev ?? {}), type: outcome.project!.type, project: outcome.project, fromCreation: !!(prev?.fromCreation || wasNew) }));
+        }
+        if (!outcome.ok) {
+            setInfoModal({ title: t('error'), message: projectFailureMessage(outcome) });
+            return { ok: false, project: outcome.project };
+        }
+        if (mode === 'sent') {
+            notifySuccess(outcome.project?.approvalStatus === 'Approved'
+                ? (language === 'fa' ? 'پروژه با موفقیت فعال گردید.' : 'Project has been successfully activated.')
+                : t('projectSubmittedForApproval'));
+            handleNavigate('portfolio');
+        }
+        else if (before?.approvalStatus === 'Approved' && outcome.project?.approvalStatus === 'Pending Approval') {
+            setInfoModal({
+                title: t('updateProject'),
+                message: language === 'fa'
+                    ? 'تغییرات ذخیره شد. چون مدیر، تاریخ‌ها، هزینه، هدف یا نیازمندی‌های منشور تغییر کرد، منشور دوباره برای تأیید ارسال شد. پروژه در این مدت فعال می‌ماند.'
+                    : 'Saved. The manager, dates, cost, goal or requirements changed, so the charter was sent for approval again. The project stays active meanwhile.'
+            });
+        }
+        else {
+            notifySuccess(wasNew ? t('projectSavedAsDraft') : t('projectUpdatedSuccess'));
+        }
+        return { ok: true, project: outcome.project };
+    };
     /** The AI assistant hands back a whole project: its other parts stay as they were, what it added to the registers is saved on the backend. */
     const handleAssistantProjectUpdate = (updatedProject: Project) => {
         const before = projects.find(p => p.id === updatedProject.id);
@@ -613,7 +649,9 @@ const AppContent = () => {
             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
     };
     // --- RENDER LOGIC ---
-    const renderPage = (formActions?: React.ReactNode) => {
+    const renderPage = (formActions?: React.ReactNode, outputs?: React.ReactNode) => {
+        // Inside the creation dialog the window button (close) and the print / PDF buttons arrive separately; a page that has no toolbar keeps both in its header.
+        const headerActions = outputs ? <>{formActions}{outputs}</> : formActions;
         // The pages see what they were opened for as objects, resolved from ids where needed.
         const pageContext = resolvedContext;
         if (auth.restoring) {
@@ -651,7 +689,7 @@ const AppContent = () => {
                 return <CreateProjectPage onNavigate={handleNavigate}/>;
             case 'create_waterfall_details':
             case 'create_agile_details':
-                return <ProjectDetailsPage formActions={formActions} projectType={pageContext.type} users={users} currentUser={currentUser} onNavigate={handleNavigate} onSaveProject={handleSaveProject} onUpdateProject={handleUpdateProject} onCheckProject={projectsState.checkProject} existingProject={pageContext.project} fromPage={pageContext.from} initialTab={pageContext.initialTab} calendars={calendars} setInfoModal={setInfoModal} progressUpdates={progressUpdates} onAddKanbanStatusUpdate={handleAddKanbanStatusUpdate} actions={actions} owningUnits={owningUnits} projectStatuses={projectStatuses} onSaveAction={handleSaveAction} projects={projects}/>;
+                return <ProjectDetailsPage formActions={outputs ? formActions : undefined} outputActions={outputs ?? formActions} onSaveCharter={handleSaveCharter} projectType={pageContext.type} users={users} currentUser={currentUser} onNavigate={handleNavigate} onSaveProject={handleSaveProject} onUpdateProject={handleUpdateProject} onCheckProject={projectsState.checkProject} existingProject={pageContext.project} fromPage={pageContext.from} initialTab={pageContext.initialTab} calendars={calendars} setInfoModal={setInfoModal} progressUpdates={progressUpdates} onAddKanbanStatusUpdate={handleAddKanbanStatusUpdate} actions={actions} owningUnits={owningUnits} projectStatuses={projectStatuses} onSaveAction={handleSaveAction} projects={projects}/>;
             case 'portfolio':
                 return <ProjectPortfolioPage currentUser={currentUser} onNavigate={handleNavigate} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>;
             case 'delete_projects':
@@ -682,17 +720,18 @@ const AppContent = () => {
             case 'knowledge_management':
                 return <KnowledgeManagementPage onNavigate={handleNavigate} knowledgeDocuments={knowledgeDocuments} onSave={handleSaveKnowledgeDoc} onDelete={handleDeleteKnowledgeDoc} onDownload={handleDownloadKnowledgeDoc}/>;
             case 'define_action':
-                return <ActionDefinitionPage formActions={formActions} onNavigate={handleNavigate} onSaveAction={handleSaveAction} users={users} calendars={calendars} projects={projects} existingAction={pageContext?.action} pageContext={pageContext} setInfoModal={setInfoModal} owningUnits={owningUnits} currentUser={currentUser}/>;
+                return <ActionDefinitionPage formActions={headerActions} onNavigate={handleNavigate} onSaveAction={handleSaveAction} users={users} calendars={calendars} projects={projects} existingAction={pageContext?.action} pageContext={pageContext} setInfoModal={setInfoModal} owningUnits={owningUnits} currentUser={currentUser}/>;
             case 'view_snapshot':
                 return <ScheduleSnapshotPage pageContext={pageContext} onNavigate={handleNavigate} users={users}/>;
             default:
                 return <div>Page not found</div>;
         }
     };
-    // A creation (no existing item, not even by id) opens as a dialog over the portfolio.
+    // A creation (no existing item, not even by id) opens as a dialog over the portfolio. A project this dialog has just saved as a draft keeps
+    // the dialog (fromCreation): turning it into the full page would rebuild the form and lose what is still only on screen (a team picked, say).
     const creationKind = page === 'define_action' && !pageContext?.action && !pageContext?.actionId ? 'action'
-        : page === 'create_waterfall_details' && !pageContext?.project && !pageContext?.projectId ? 'waterfall'
-        : page === 'create_agile_details' && !pageContext?.project && !pageContext?.projectId ? 'agile' : null;
+        : page === 'create_waterfall_details' && (pageContext?.fromCreation || (!pageContext?.project && !pageContext?.projectId)) ? 'waterfall'
+        : page === 'create_agile_details' && (pageContext?.fromCreation || (!pageContext?.project && !pageContext?.projectId)) ? 'agile' : null;
     const FORM_PAGES = ['create_waterfall_details', 'create_agile_details', 'define_action', 'project_dashboard_details'];
     const closeCreation = () => {
         const sourceProject = pageContext?.fromProject && projects.find(project => project.id === pageContext.fromProject);
@@ -714,8 +753,8 @@ const AppContent = () => {
                     {currentUser && creationKind ? <>
                         <ProjectPortfolioPage currentUser={currentUser} onNavigate={handleNavigate} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>
                         <CreationDialog kind={creationKind} onClose={closeCreation}>
-                            {formActions => <>
-                                {renderPage(formActions)}
+                            {(formActions, outputs) => <>
+                                {renderPage(formActions, outputs)}
                             {infoModal && <InfoModal title={infoModal.title} message={infoModal.message} onClose={() => setInfoModal(null)}/>}
                             </>}
                         </CreationDialog>
