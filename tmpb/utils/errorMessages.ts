@@ -44,6 +44,39 @@ const STATUS_MESSAGES: Record<number, string> = {
 
 /** Known server messages (English) and their Persian text. */
 const KNOWN_MESSAGES: Record<string, string> = {
+  // Contracts, addenda and invoices
+  'A contract that is pending approval cannot be deleted.': 'قراردادی که در انتظار تأیید است حذف نمی‌شود.',
+  'A contract that is pending approval cannot be edited.': 'قراردادی که در انتظار تأیید است ویرایش نمی‌شود.',
+  'A contract with approved or pending addenda cannot be deleted.': 'قراردادی که الحاقیهٔ تأییدشده یا در انتظار دارد حذف نمی‌شود.',
+  'A contract with invoices cannot be deleted.': 'قراردادی که صورت‌حساب دارد حذف نمی‌شود.',
+  'A terminated contract cannot be amended.': 'برای قرارداد فسخ‌شده الحاقیه ثبت نمی‌شود.',
+  'A terminated contract cannot be invoiced.': 'برای قرارداد فسخ‌شده صورت‌حساب ثبت نمی‌شود.',
+  'Addenda can only be added to an approved contract.': 'الحاقیه فقط برای قرارداد تأییدشده ثبت می‌شود. ابتدا قرارداد را برای تأیید ارسال کنید.',
+  'An addendum that is pending approval or approved cannot be deleted.': 'الحاقیه‌ای که در انتظار تأیید است یا تأیید شده حذف نمی‌شود.',
+  'An addendum that is pending approval or approved cannot be edited.': 'الحاقیه‌ای که در انتظار تأیید است یا تأیید شده ویرایش نمی‌شود.',
+  'An invoice that is pending approval or approved cannot be edited.': 'صورت‌حسابی که در انتظار تأیید است یا تأیید شده ویرایش نمی‌شود.',
+  'An invoice that is pending approval, approved or paid cannot be deleted.': 'صورت‌حسابی که در انتظار تأیید، تأییدشده یا پرداخت‌شده است حذف نمی‌شود.',
+  'Invoices can only be raised against an approved contract.': 'صورت‌حساب فقط برای قرارداد تأییدشده ثبت می‌شود. ابتدا قرارداد را برای تأیید ارسال کنید.',
+  'Only an approved contract can leave Draft.': 'فقط قرارداد تأییدشده از حالت پیش‌نویس خارج می‌شود.',
+  'Payments can only be recorded against an approved invoice.': 'پرداخت فقط برای صورت‌حساب تأییدشده ثبت می‌شود.',
+  'The addendum has already been submitted for approval.': 'الحاقیه قبلاً برای تأیید ارسال شده است.',
+  'The addendum would reduce the contract below the amount already invoiced.': 'این الحاقیه مبلغ قرارداد را از مجموع صورت‌حساب‌های ثبت‌شده کمتر می‌کند.',
+  'The amount of an approved contract can only change through an addendum.': 'مبلغ قرارداد تأییدشده فقط با الحاقیه تغییر می‌کند.',
+  'The contract already has an invoice with this number.': 'این قرارداد صورت‌حسابی با همین شماره دارد.',
+  'The contract has already been submitted for approval.': 'قرارداد قبلاً برای تأیید ارسال شده است.',
+  'The invoice has already been submitted for approval.': 'صورت‌حساب قبلاً برای تأیید ارسال شده است.',
+  'The invoice would take the total invoiced above the contract amount.': 'با این صورت‌حساب، مجموع صورت‌حساب‌ها از مبلغ قرارداد بیشتر می‌شود.',
+  'The project already has a contract with this number.': 'این پروژه قراردادی با همین شماره دارد.',
+  'Addendum not found.': 'الحاقیه پیدا نشد یا به آن دسترسی ندارید.',
+  'Contract not found.': 'قرارداد پیدا نشد یا به آن دسترسی ندارید.',
+  'Invoice not found.': 'صورت‌حساب پیدا نشد یا به آن دسترسی ندارید.',
+  'An addendum must change the amount, the duration, or both.': 'الحاقیه باید مبلغ یا مدت یا هر دو را تغییر دهد.',
+  'The end date cannot be before the start date.': 'تاریخ پایان نمی‌تواند قبل از تاریخ شروع باشد.',
+  'The extension must be within 36,500 days.': 'تمدید باید حداکثر ۳۶٬۵۰۰ روز باشد.',
+  'The other party is required.': 'وارد کردن طرف قرارداد (پیمانکار) الزامی است.',
+  'The paid amount must be between 0 and the invoice amount.': 'مبلغ پرداخت‌شده باید بین صفر و مبلغ صورت‌حساب باشد.',
+  'The payment date cannot be before the invoice date.': 'تاریخ پرداخت نمی‌تواند قبل از تاریخ صورت‌حساب باشد.',
+  'The payment date is required.': 'وارد کردن تاریخ پرداخت الزامی است.',
   'Invalid username/mobile number or password.': 'نام کاربری، شماره تلفن یا رمز عبور صحیح نیست.',
   'A code was sent a moment ago. Please wait before asking for another one.': 'کد بازیابی لحظاتی پیش ارسال شد. لطفاً کمی صبر کنید و دوباره درخواست دهید.',
   'Too many failed sign-in attempts. Please wait a while before trying again.': 'تعداد تلاش‌های ناموفق ورود بیش از حد مجاز است. لطفاً کمی بعد دوباره تلاش کنید.',
@@ -263,6 +296,10 @@ const FIELD_NAMES: Record<string, string> = {
 };
 
 const PATTERNS: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
+  [/^The amount change must be within ([\d,]+) rials\.?$/i, () => 'تغییر مبلغ الحاقیه از سقف مجاز بیشتر است.'],
+  [/^The amount must be above 0 and at most ([\d,]+) rials\.?$/i, (m) => `مبلغ باید بیشتر از صفر و حداکثر ${toFa(m[1])} ریال باشد.`],
+  [/^The amount must be between 0 and ([\d,]+) rials\.?$/i, (m) => `مبلغ باید بین صفر و ${toFa(m[1])} ریال باشد.`],
+  [/^The (contract|invoice) number is required and at most (\d+) characters\.?$/i, (m) => `شمارهٔ ${m[1].toLowerCase() === 'contract' ? 'قرارداد' : 'صورت‌حساب'} الزامی است و نباید بیشتر از ${toFa(m[2])} کاراکتر باشد.`],
   [/too large|maximum size is/i, () => FILE_TOO_LARGE_ERROR],
   // SMS templates (the key is shown as the panel shows it)
   [/^Unknown SMS template '(.+)'\.?$/i, () => 'این متن پیامک در این سامانه قابل ویرایش نیست.'],

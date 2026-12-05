@@ -715,7 +715,7 @@ export const DocumentModal = ({ isOpen, onClose, onSave }: { isOpen: boolean; on
  },[isOpen]);
  if(!isOpen) return null;
  const labels: Record<ProjectDocument['type'],TranslationKey>={Report:'report',Letter:'letter','Meeting Minutes':'meetingMinutes',Other:'other'};
- function submit(e:FormEvent){e.preventDefault();if(!file&&!description.trim())return;onSave({name:file?.name||description.slice(0,30),description,type,date},file,submitMode(e));onClose();}
+ function submit(e:FormEvent){e.preventDefault();if(!file&&!description.trim())return;onSave({name:file?.name||description.slice(0,30),description,type,date},file,submitMode(e));}
  return <dialog ref={dialogRef} className="document-dialog" dir={language==='fa'?'rtl':'ltr'} aria-labelledby="document-dialog-title" onCancel={e=>{e.preventDefault();onClose();}}>
  <form onSubmit={submit} className="document-dialog-form">
    <div className="document-dialog-header"><span className="document-dialog-icon material-symbols-outlined" aria-hidden="true">upload_file</span><div><h3 id="document-dialog-title">{t('addDocument')}</h3><p>{language==='fa'?'ثبت مشخصات و توضیحات سند پروژه':'Add project document details'}</p></div><button type="button" onClick={onClose} className="document-dialog-close" aria-label={language==='fa'?'بستن فرم سند':'Close document form'} autoFocus><span className="material-symbols-outlined" aria-hidden="true">close</span></button></div>
