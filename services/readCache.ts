@@ -43,11 +43,11 @@ const DEPENDENCIES: { written: RegExp; drops: string[] }[] = [
   // Anything that moves a project's registers, plan, contracts or team can change the numbers on the menu and the portfolio.
   { written: /\/project-management\/(risks|stakeholders|progress-updates|delay-reasons|documents|contracts|team|waterfall|tasks|kanban|sprints)/, drops: ['/task-center/count', '/portfolio/counts', '/projects/progress'] },
   // A decision or a submission changes what waits for people (and an approved project becomes active: the dashboard's numbers).
-  { written: /\/workflow\//, drops: ['/approval-center', '/task-center/count', '/portfolio', '/for-subjects', '/project-management/dashboard'] },
+  { written: /\/workflow\//, drops: ['/approval-center', '/task-center/count', '/portfolio', '/for-subjects', '/for-projects', '/project-management/dashboard'] },
   // What the dashboard counts and lists: projects, actions, who may see them (team, hand-overs, visibility switches).
   { written: /\/project-management\/(projects|team|delegations)|\/api\/actions|\/integrations\/project-governance|\/integrations\/project-workflow/, drops: ['/project-management/dashboard'] },
   // Submitting or deciding an item is a write under its own resource, and its approval history is a read of the workflow.
-  { written: /\/(submit|approve|reject|decide|withdraw)(\/|$)/, drops: ['/for-subjects', '/approval-center'] },
+  { written: /\/(submit|approve|reject|decide|withdraw)(\/|$)/, drops: ['/for-subjects', '/for-projects', '/approval-center'] },
   // The plan's changes move the progress figures.
   { written: /\/waterfall\/(schedule|activities|baselines|progress)/, drops: ['/projects/progress', '/schedule/plans', '/baselines'] },
   // People, roles, units and calendars are reference data of every other screen.

@@ -944,15 +944,19 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         else if (activeTab === 'settings' && hasId && projectData.type === 'waterfall' && mayIn('Projects.Edit')) {
             own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void settingsSaveRef.current?.() });
         }
+        const sendDrafts: ToolbarAction[] = [];
         // A register tab's saved drafts are sent for approval together (each one as its own request, in order; the first refusal stops and is shown).
         if (hasId) {
-            const draftsOf = (items: Array<{ isDraft?: boolean }> | undefined) => (items ?? []).filter(item => item.isDraft);
+            // Only the person's own drafts: someone else's (a manager sees a member's) are sent by their maker.
+            const draftsOf = (items: Array<{ isDraft?: boolean; submittedBy?: string }> | undefined) => (items ?? []).filter(item => item.isDraft && (!item.submittedBy || String(item.submittedBy) === String(currentUser?.id)));
             const sendAll = <T,>(items: T[], send: (projectId: string, item: T) => Promise<ProjectOutcome>, allowed: boolean) => {
                 if (!allowed || items.length === 0) return;
-                own.push({
+                sendDrafts.push({
                     key: 'send-drafts', kind: 'send', icon: 'send',
                     title: fa0 ? `ارسال همه پیش‌نویس‌ها (${toPersianDigits(items.length)})` : `Send all drafts (${items.length})`,
                     onClick: () => void (async () => {
+                        if (!(await appConfirm(fa0 ? `${toPersianDigits(items.length)} پیش‌نویس برای تأیید ارسال شود؟` : `Send ${items.length} draft(s) for approval?`, { confirmLabel: fa0 ? 'ارسال' : 'Send', danger: false })))
+                            return;
                         for (const item of items) {
                             if (!(await runChange(projectId => send(projectId, item))))
                                 return;
@@ -974,7 +978,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             onClick: () => exportDashboardToLandscapePdf(`${projectData.name || 'Project'}_${activeTab}`)
         }];
         // Same order as the header had: an approved project - the add buttons, then save, then PDF; the others - save and send, PDF, then add.
-        return approvedEdit ? [...adds, ...own, ...pdf] : [...own, ...pdf, ...adds];
+        return approvedEdit ? [...adds, ...own, ...pdf, ...sendDrafts] : [...own, ...pdf, ...adds, ...sendDrafts];
     };
     return (React.createElement("div", { className: "content-container creation-form" }, isRiskModalOpen && React.createElement(RiskModal, {
         isOpen: isRiskModalOpen,
