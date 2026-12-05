@@ -43,7 +43,7 @@ export interface BackendPortfolioOverview {
 
 /** The portfolio page in one call: the projects and actions the user may see (the backend decides which), with only the page's fields. */
 export const portfolioApi = {
-  overview: () => api.get<BackendPortfolioOverview>('/api/portfolio/overview')
+  overview: () => api.get<BackendPortfolioOverview>('/api/portfolio/overview', { force: true })
 };
 
 /** A portfolio row in the shape the page already draws; `isTeamMember` replaces the full team list the page used to need. */

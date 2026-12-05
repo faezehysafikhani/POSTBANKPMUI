@@ -27,7 +27,7 @@ export interface ActionsState {
   /** Whether the actions have been read at least once. */
   loaded: boolean;
   /** Reads the actions and their status requests the first time a screen needs them (nothing is read just by signing in or refreshing). */
-  ensureLoaded: () => void;
+  ensureLoaded: (refresh?: boolean) => void;
   /** Creates (no id) or updates an action. */
   saveAction: (action: ActionItem) => Promise<ProjectOutcome & { action?: ActionItem }>;
   deleteAction: (id: string) => Promise<ProjectOutcome>;
@@ -50,6 +50,10 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
   const tenantId = session?.user.tenantId;
   const people = React.useMemo(() => buildPeople(directory.users), [directory.users]);
 
+  const loadSequence = React.useRef(0);
+  const identity = `${session?.user.id ?? ''}|${tenantId ?? ''}`;
+  const identityRef = React.useRef(identity);
+  identityRef.current = identity;
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [raw, setRaw] = React.useState<BackendAction[]>([]);
@@ -58,20 +62,25 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
   /** The Workflow instance that decides each status request, by request id. */
   const instanceOf = React.useRef(new Map<string, string>());
   /** A screen asked for the actions (see ensureLoaded); until then nothing is read. */
-  const [wanted, setWanted] = React.useState(false);
+  const [wanted, setWanted] = React.useState(0);
   const [loaded, setLoaded] = React.useState(false);
   // The actions are put in order with the organisation chart's unit names: loading them asks for it.
-  const ensureLoaded = React.useCallback(() => { directory.ensureAll(); setWanted(true); }, [directory.ensureAll]);
+  const ensureLoaded = React.useCallback((refresh = false) => {
+    directory.ensureAll();
+    setWanted(previous => refresh ? previous + 1 : Math.max(1, previous));
+  }, [directory.ensureAll]);
 
   const load = React.useCallback(async () => {
     if (!session) return;
+    const sequence = ++loadSequence.current;
+    const who = identityRef.current;
+    const overtaken = () => sequence !== loadSequence.current || who !== identityRef.current;
     setLoading(true);
     const [everything, asked, visible] = await Promise.all([actionsApi.list(), actionsApi.statusRequests(), visibleActionsApi.ids()]);
     // Which actions this user may see is the backend's visibility rules (owner, responsible, approvers, team, organisation heads ...).
     const visibleIds = new Set((visible.value?.actions ?? []).map(a => a.id));
     const list = visible.ok ? { ...everything, value: (everything.value ?? []).filter(a => visibleIds.has(a.id)) } : { ...everything, value: [] as BackendAction[] };
     const problem = !everything.ok ? everything.error?.message : !visible.ok ? visible.error?.message : !asked.ok ? asked.error?.message : null;
-    setError(problem ?? null);
 
     const sent = (items: { id: string; approvalStatus: number }[]) => items.filter(i => i.approvalStatus !== 0).map(i => i.id);
     const found = new Map<string, BackendInstance>();
@@ -80,7 +89,6 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
       const result = await approvals.forSubjects(subjectType, ids);
       for (const instance of result.value ?? []) {
         found.set(instance.subjectId, instance);
-        instanceOf.current.set(instance.subjectId, instance.id);
       }
     };
     await Promise.all([
@@ -88,6 +96,9 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
       lookup(ActionSubject.status, sent(asked.value ?? []))
     ]);
 
+    if (overtaken()) return;
+    found.forEach(instance => instanceOf.current.set(instance.subjectId, instance.id));
+    setError(problem ?? null);
     setRaw(list.value ?? []);
     setRequests(asked.value ?? []);
     setInstances(found);
@@ -98,9 +109,11 @@ export const ActionsProvider = ({ children }: { children: React.ReactNode }) => 
   // Read once the people and organisation units are known (an action refers to its unit by path).
   React.useEffect(() => {
     if (!session) {
+      loadSequence.current++;
+      setLoading(false);
       setRaw([]);
       setRequests([]);
-      setWanted(false);
+      setWanted(0);
       setLoaded(false);
     } else if (wanted && directory.ready) {
       void load();

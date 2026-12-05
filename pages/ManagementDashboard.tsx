@@ -54,7 +54,7 @@ const isoDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth()+1
 // What the page shows comes from the dashboard's own small backend calls (cards, chart, and the day panel for the chosen day): the
 // backend counts, groups and picks the items of a day (a project or action belongs to a day while it lies between its start and end
 // dates, either may be missing); no project or action list is loaded here.
-export function ManagementDashboard({ calendars, user, onNavigate }: { calendars:Calendar[]; user:User; onNavigate:(page:string,context?:any)=>void }) {
+export function ManagementDashboard({ readVersion, calendars, user, onNavigate }: { readVersion:number; calendars:Calendar[]; user:User; onNavigate:(page:string,context?:any)=>void }) {
   const today = tehranDay();
   const [month, setMonth] = useState({year:today.jy,month:today.jm});
   const [selected, setSelected] = useState(persianDateKey(today.jy,today.jm,today.jd));
@@ -65,7 +65,7 @@ export function ManagementDashboard({ calendars, user, onNavigate }: { calendars
   const grid = monthGrid(month.year,month.month);
   const todayKey = persianDateKey(today.jy,today.jm,today.jd);
   const workCalendar = calendars.find(calendar=>calendar.isDefault) || calendars[0];
-  const overviewRead = useDashboardOverview();
+  const overviewRead = useDashboardOverview(readVersion);
   const summary = overviewRead.data?.summary ?? {totalProjects:0,totalActions:0,activeProjects:0,activeProjectsPercent:0,openActions:0};
   const stats = [
     {label:'تعداد کل پروژه‌ها',value:summary.totalProjects,hint:'سبد پروژه‌های پست بانک',icon:'folder_special',color:'aqua'},
@@ -102,7 +102,7 @@ export function ManagementDashboard({ calendars, user, onNavigate }: { calendars
   const [selectedYear,selectedMonth,selectedDay]=selected.split('/').map(Number);
   const selectedIso=isoDay(gregorianDay(selectedYear,selectedMonth,selectedDay));
   // Only the chosen day is asked for; changing the day cancels the request for the day before and never shows its list under the new day.
-  const agenda=useDailyAgenda(selectedIso);
+  const agenda=useDailyAgenda(selectedIso, readVersion);
   const dayProjects=agenda.data?.projects ?? [];
   const dayActions=agenda.data?.actions ?? [];
   // The processing screen covers the page only until the first answers are here; later day changes load inside the panel.
@@ -110,7 +110,7 @@ export function ManagementDashboard({ calendars, user, onNavigate }: { calendars
   const readError=overviewRead.error ?? agenda.error;
   const stillLoading=overviewRead.loading||agenda.loading;
   useEffect(()=>{if(!stillLoading)setReady(true);},[stillLoading]);
-  usePageDataOperation('page.dashboard',!ready&&!readError,readError);
+  usePageDataOperation('page.dashboard',(overviewRead.loading||!ready)&&!readError,readError);
   const shortDate=(value?:string|null)=>{if(!value)return '—';const [y,m,d]=value.slice(0,10).split('-').map(Number);return y?shortDateFormat.format(new Date(y,m-1,d,12)):'—';};
   const gregorianStart=gregorianDay(month.year,month.month,1),gregorianEnd=gregorianDay(month.year,month.month,grid.days);
   function dayKey(event:React.KeyboardEvent,day:number){

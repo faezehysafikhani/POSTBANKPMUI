@@ -45,7 +45,7 @@ export interface ProjectWorkflowView {
 interface GovernanceState {
   loading: boolean;
   /** Reads the approval chains, switches, project settings, hand-overs and inbox the first time a screen needs them (not on sign-in or refresh). */
-  ensureLoaded: () => void;
+  ensureLoaded: (refresh?: boolean) => void;
   /** Only the approval chains, switches and per-project settings (which tabs a project has): no inbox, no hand-overs. */
   ensureSettings: () => void;
   /** The approvals waiting for the user, and the hand-overs: for the tabs that show approve / reject. */
@@ -179,17 +179,30 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
   const [projectSettings, setProjectSettings] = React.useState<Map<string, ProjectGovernanceView>>(new Map());
   const [delegations, setDelegations] = React.useState<Delegation[]>([]);
   /** A screen asked for these settings (see ensureLoaded); until then nothing is read. */
-  const [wanted, setWanted] = React.useState(false);
-  const [wantedInbox, setWantedInbox] = React.useState(false);
+  const [wanted, setWanted] = React.useState(0);
+  const [wantedInbox, setWantedInbox] = React.useState(0);
   const [settingsLoaded, setSettingsLoaded] = React.useState(false);
   const [inboxLoaded, setInboxLoaded] = React.useState(false);
-  const ensureSettings = React.useCallback(() => setWanted(true), []);
-  const ensureInbox = React.useCallback(() => setWantedInbox(true), []);
-  const ensureLoaded = React.useCallback(() => { setWanted(true); setWantedInbox(true); }, []);
+  const ensureSettings = React.useCallback(() => setWanted(value => Math.max(1, value)), []);
+  const ensureInbox = React.useCallback(() => setWantedInbox(value => Math.max(1, value)), []);
+  const ensureLoaded = React.useCallback((refresh = false) => {
+    if (refresh) setInboxLoaded(false);
+    setWanted(value => refresh ? value + 1 : Math.max(1, value));
+    setWantedInbox(value => refresh ? value + 1 : Math.max(1, value));
+  }, []);
+
+  const inboxSequence = React.useRef(0);
+  const delegationSequence = React.useRef(0);
+  const identity = `${session?.user.id ?? ''}|${session?.user.tenantId ?? ''}`;
+  const identityRef = React.useRef(identity);
+  identityRef.current = identity;
 
   const refreshInbox = React.useCallback(async () => {
     if (!session) return;
+    const sequence = ++inboxSequence.current;
+    const who = identityRef.current;
     const list = await approvalInboxApi.list();
+    if (sequence !== inboxSequence.current || who !== identityRef.current) return;
     if (list.ok) setInbox((list.value ?? []).filter(i => i.status === BackendInstanceStatus.InProgress));
   }, [session]);
 
@@ -216,15 +229,18 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
   }, []);
 
   const loadDelegations = React.useCallback(async () => {
+    const sequence = ++delegationSequence.current;
+    const who = identityRef.current;
     const result = await delegationApi.list();
+    if (sequence !== delegationSequence.current || who !== identityRef.current) return;
     if (result.ok) setDelegations((result.value ?? []).map(toUiDelegation));
   }, []);
 
   React.useEffect(() => {
     if (!session) {
       setInbox([]); setGroups([]); setVisibility(ALL_ON); setAllowApprovedProgress(false); setProjectSettings(new Map()); setDelegations([]);
-      setWanted(false);
-      setWantedInbox(false);
+      setWanted(0);
+      setWantedInbox(0);
       setSettingsLoaded(false);
       setInboxLoaded(false);
       return;
@@ -238,7 +254,12 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
   React.useEffect(() => { if (session && wantedInbox) void loadDelegations(); }, [session, wantedInbox, loadDelegations]);
 
   // What is waiting for the user changes whenever a register, report or contract does (a decision, a new submission).
-  React.useEffect(() => { if (wantedInbox) void refreshInbox().then(() => setInboxLoaded(true)); }, [projects, refreshInbox, wantedInbox]);
+  React.useEffect(() => {
+    if (!session || !wantedInbox) return;
+    let active = true;
+    void refreshInbox().then(() => { if (active) setInboxLoaded(true); });
+    return () => { active = false; };
+  }, [session, projects, refreshInbox, wantedInbox]);
 
   const inboxIds = React.useMemo(() => new Set(inbox.map(i => i.subjectId)), [inbox]);
 

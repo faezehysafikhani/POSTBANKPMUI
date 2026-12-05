@@ -16,7 +16,7 @@ export interface DashboardRead<T> {
  * One read of the dashboard, shared and cached by the read layer (services/readCache): asking again while it is on its way, or while
  * its answer is fresh, sends nothing; a write that can change it drops the answer, so coming back to the page asks again.
  */
-function useDashboardRead<T>(read: (options: ReadOptions) => Promise<ApiResult<T>>): DashboardRead<T> {
+function useDashboardRead<T>(read: (options: ReadOptions) => Promise<ApiResult<T>>, readVersion = 0): DashboardRead<T> {
   const [state, setState] = React.useState<DashboardRead<T>>({ data: null, loading: true, error: null });
   React.useEffect(() => {
     const controller = new AbortController();
@@ -30,12 +30,12 @@ function useDashboardRead<T>(read: (options: ReadOptions) => Promise<ApiResult<T
     // Leaving the page cancels what is still on its way (when nobody else waits for it).
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [readVersion]);
   return state;
 }
 
 /** The cards on top of the page AND the chart: one request for both (the backend counts the projects by status once). */
-export const useDashboardOverview = (): DashboardRead<BackendDashboardOverview> => useDashboardRead(options => dashboardApi.overview(options));
+export const useDashboardOverview = (readVersion: number): DashboardRead<BackendDashboardOverview> => useDashboardRead(options => dashboardApi.overview(options), readVersion);
 
 /** The cards on top of the page. */
 export const useDashboardSummary = (): DashboardRead<BackendDashboardSummary> => useDashboardRead(options => dashboardApi.summary(options));
@@ -48,20 +48,20 @@ export const useDashboardCharts = (): DashboardRead<BackendDashboardCharts> => u
  * before is cancelled; an answer for any day but the current one is never returned, so quickly clicking through days can never show
  * an older day's list under the new day. While the new day's answer is on its way `data` is null (not the previous day's list).
  */
-export function useDailyAgenda(day: string): DashboardRead<DailyAgenda> {
-  const [state, setState] = React.useState<{ day: string; agenda: DailyAgenda | null; error: string | null }>({ day, agenda: null, error: null });
+export function useDailyAgenda(day: string, readVersion: number): DashboardRead<DailyAgenda> {
+  const [state, setState] = React.useState<{ day: string; readVersion: number; agenda: DailyAgenda | null; error: string | null }>({ day, readVersion, agenda: null, error: null });
   React.useEffect(() => {
     const controller = new AbortController();
     void dashboardApi.dailyAgenda(day, { signal: controller.signal }).then(result => {
       if (controller.signal.aborted || result.error?.code === 'aborted') return;
       setState(result.ok && result.value
-        ? { day, agenda: toDailyAgenda(result.value), error: null }
-        : { day, agenda: null, error: result.error?.message ?? 'Loading failed.' });
+        ? { day, readVersion, agenda: toDailyAgenda(result.value), error: null }
+        : { day, readVersion, agenda: null, error: result.error?.message ?? 'Loading failed.' });
     });
     return () => controller.abort();
-  }, [day]);
+  }, [day, readVersion]);
 
-  const current = state.day === day;
+  const current = state.day === day && state.readVersion === readVersion;
   const agenda = current && state.agenda?.date === day ? state.agenda : null;
   const error = current ? state.error : null;
   return { data: agenda, loading: !agenda && !error, error };

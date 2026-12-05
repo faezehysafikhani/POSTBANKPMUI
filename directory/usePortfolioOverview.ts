@@ -21,9 +21,9 @@ type Overview = Awaited<ReturnType<typeof portfolioApi.overview>>;
  * The request runs as an operation, so the processing screen («در حال دریافت اطلاعات...») covers the page until the answer is
  * here. The operation's key makes a second caller join the request already on its way.
  */
-function sharedOverview(): Promise<Overview> {
+function sharedOverview(key: string): Promise<Overview> {
   return runOperation(
-    { kind: 'load', key: 'portfolio.overview', successMessage: false, changesData: false },
+    { kind: 'load', key, successMessage: false, changesData: false },
     async () => {
       const result = await portfolioApi.overview();
       return { ok: result.ok, code: result.error?.code, message: result.error?.message, result };
@@ -36,14 +36,18 @@ function sharedOverview(): Promise<Overview> {
  * read the projects' registers, plans or contracts, and not the users or the unit tree either: each row carries its unit's path and
  * its manager's / responsible's label.
  */
-export function usePortfolioOverview(): PortfolioOverview {
+export function usePortfolioOverview(readVersion: number): PortfolioOverview {
   const [raw, setRaw] = React.useState<BackendPortfolioOverview>({ projects: [], actions: [] });
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
-  const reload = React.useCallback(async () => {
+  const instance = React.useId();
+  const request = React.useRef(0);
+  const read = React.useCallback(async (key: string) => {
+    const current = ++request.current;
     setLoading(true);
-    const result = await sharedOverview();
+    const result = await sharedOverview(key);
+    if (current !== request.current) return;
     if (result.ok && result.value) {
       setRaw(result.value);
       setError(null);
@@ -53,7 +57,11 @@ export function usePortfolioOverview(): PortfolioOverview {
     setLoading(false);
   }, []);
 
-  React.useEffect(() => { void reload(); }, [reload]);
+  const reload = React.useCallback(() => read(`portfolio.overview.${instance}.reload.${request.current}`), [instance, read]);
+  React.useEffect(() => {
+    void read(`portfolio.overview.${instance}.${readVersion}`);
+    return () => { request.current++; };
+  }, [instance, read, readVersion]);
 
   const projects = React.useMemo(() => raw.projects.map(toPortfolioProject), [raw]);
   const actions = React.useMemo(() => raw.actions.map(toPortfolioAction), [raw]);

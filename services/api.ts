@@ -180,7 +180,7 @@ async function toError(response: Response): Promise<ApiError> {
 /** Raised for 401 so the app can send the user back to the sign-in page. */
 export const sessionEvents = new EventTarget();
 
-async function send<T>(method: string, url: string, body?: unknown, retry = true, outer?: AbortSignal): Promise<ApiResult<T>> {
+async function send<T>(method: string, url: string, body?: unknown, retry = true, outer?: AbortSignal, cache?: RequestCache): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {};
   // A FormData body (a file upload) sets its own multipart content type, with the boundary.
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -198,7 +198,7 @@ async function send<T>(method: string, url: string, body?: unknown, retry = true
 
   let response: Response;
   try {
-    response = await fetch(apiUrl(url), { method, headers, signal: outer ? AbortSignal.any([outer, AbortSignal.timeout(isForm ? 120000 : 20000)]) : AbortSignal.timeout(isForm ? 120000 : 20000), body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body) });
+    response = await fetch(apiUrl(url), { method, headers, cache, signal: outer ? AbortSignal.any([outer, AbortSignal.timeout(isForm ? 120000 : 20000)]) : AbortSignal.timeout(isForm ? 120000 : 20000), body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body) });
   } catch (err: any) {
     // The time limit ran out (the request may still have reached the server) - not the same as "could not connect".
     if (err?.name === 'AbortError' || outer?.aborted) return { ok: false, error: { status: 0, code: 'aborted', message: 'The request was cancelled.' } };
@@ -208,7 +208,7 @@ async function send<T>(method: string, url: string, body?: unknown, retry = true
 
   if (response.status === 401 && retry && token && !isSessionOpeningUrl(url)) {
     lastEndReason = await endReasonOf(response);
-    if (await refreshSession()) return send<T>(method, url, body, false, outer);
+    if (await refreshSession()) return send<T>(method, url, body, false, outer, cache);
     endSessionOnServer(lastEndReason);
     tokenStore.clear();
     clearReadCache();
@@ -273,7 +273,7 @@ export function readIdentity(): string {
 }
 
 const read = <T>(method: string, url: string, body: unknown, options?: ReadOptions) =>
-  readThrough<T>(method, url, body, readIdentity(), signal => send<T>(method, url, body, true, signal), options);
+  readThrough<T>(method, url, body, readIdentity(), signal => send<T>(method, url, body, true, signal, method === 'GET' && options?.force ? 'no-store' : undefined), options);
 
 export const api = {
   download,

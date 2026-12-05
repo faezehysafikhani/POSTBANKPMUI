@@ -11,6 +11,7 @@ import { StrategyProvider, useStrategy } from './directory/StrategyContext';
 import { GovernanceProvider, useGovernance } from './directory/GovernanceContext';
 import { MenuCountsProvider, useMenuCounts } from './directory/MenuCountsContext';
 import { GlobalOperationProvider } from './operations/GlobalOperationProvider';
+import { invalidateReads } from './services/readCache';
 import { usePageDataOperation } from './operations/usePageDataOperation';
 import { notifySuccess, runOperation } from './operations/OperationService';
 import { projectErrorText } from './services/backend/errors';
@@ -148,6 +149,7 @@ const AppContent = () => {
     }, [auth.session, users]);
     // The page (and what it was opened for) survives a refresh: it is kept for this browser tab, by id only, and the page reads its own data again.
     const [page, setPage] = useState(() => readStoredPage()?.page ?? 'dashboard');
+    const [pageReadVersion, setPageReadVersion] = useState(0);
     const [pageContext, setPageContext] = useState<any>(() => readStoredPage()?.context ?? null);
     useEffect(() => { storePage(page, pageContext); }, [page, pageContext]);
     // Only screens that work on whole projects read the full project and action data; the others have calls of their own.
@@ -180,7 +182,7 @@ const AppContent = () => {
     // The pages that read the full project and action data show the processing screen («در حال دریافت اطلاعات...») until it is all here.
     const pageNeedsFullData = !!currentUser && FULL_DATA_PAGES.has(page);
     const dataFailed = projectsState.error ?? actionsState.error;
-    const dataReady = projectsState.loaded && actionsState.loaded && (page !== 'approval_center' || governance.loaded);
+    const dataReady = projectsState.loaded && !projectsState.loading && actionsState.loaded && !actionsState.loading && governance.loaded && !governance.loading;
     usePageDataOperation(`page.${page}`, pageNeedsFullData && !dataReady && !dataFailed, dataFailed);
     // What a page was opened for, as objects: a context that carries only ids (a refresh, or the portfolio's buttons) is resolved
     // from the data once it has been read.
@@ -263,6 +265,16 @@ const AppContent = () => {
         }
         else if (targetPage === 'settings') {
             targetPage = 'settings_profile';
+        }
+        if (targetPage === 'portfolio' || targetPage === 'dashboard') {
+            if (targetPage === 'dashboard') invalidateReads('/api/project-management/dashboard/');
+            setPageReadVersion(version => version + 1);
+        } else if (FULL_DATA_PAGES.has(targetPage)) {
+            // These inboxes are assembled from the shared project, action and workflow reads.
+            invalidateReads('/api/portfolio/projects', '/api/portfolio?type=Action', '/for-projects', '/for-subjects', '/schedule/plans', '/api/workflow/approval-center');
+            projectsState.ensureLoaded(true);
+            actionsState.ensureLoaded(true);
+            governance.ensureLoaded(true);
         }
         setPage(targetPage);
         setPageContext(context);
@@ -691,7 +703,7 @@ const AppContent = () => {
             case 'create_agile_details':
                 return <ProjectDetailsPage formActions={outputs ? formActions : undefined} outputActions={outputs ?? formActions} onSaveCharter={handleSaveCharter} projectType={pageContext.type} users={users} currentUser={currentUser} onNavigate={handleNavigate} onSaveProject={handleSaveProject} onUpdateProject={handleUpdateProject} onCheckProject={projectsState.checkProject} existingProject={pageContext.project} fromPage={pageContext.from} initialTab={pageContext.initialTab} calendars={calendars} setInfoModal={setInfoModal} progressUpdates={progressUpdates} onAddKanbanStatusUpdate={handleAddKanbanStatusUpdate} actions={actions} owningUnits={owningUnits} projectStatuses={projectStatuses} onSaveAction={handleSaveAction} projects={projects}/>;
             case 'portfolio':
-                return <ProjectPortfolioPage currentUser={currentUser} onNavigate={handleNavigate} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>;
+                return <ProjectPortfolioPage readVersion={pageReadVersion} currentUser={currentUser} onNavigate={handleNavigate} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>;
             case 'delete_projects':
                 return <DeleteProjectsPage projects={projects} onDeleteProject={handleDeleteProject} onNavigate={handleNavigate}/>;
             case 'task_center':
@@ -709,7 +721,7 @@ const AppContent = () => {
             case 'color_format':
                 return <ColorFormatPage onNavigate={handleNavigate}/>;
             case 'dashboard':
-                return <ManagementDashboard calendars={calendars} user={currentUser} onNavigate={handleNavigate}/>;
+                return <ManagementDashboard readVersion={pageReadVersion} calendars={calendars} user={currentUser} onNavigate={handleNavigate}/>;
             case 'dashboard_hub':
             case 'action_dashboard':
                 return <ProjectDashboardPage projects={visibleProjectsForCurrentUser} actions={visibleActionsForCurrentUser} users={users} calendars={calendars} onNavigate={handleNavigate} owningUnits={owningUnits} projectStatuses={projectStatuses}/>;
@@ -751,7 +763,7 @@ const AppContent = () => {
                 {currentUser && (<Sidebar currentPage={page} onNavigate={handleNavigate} currentUser={currentUser} overdueProjectsCount={overdueProjectsCount} pendingApprovalsCount={pendingApprovalsCount} taskCenterNotificationCount={taskCenterNotificationCount} onLogout={handleLogout}/>)}
                 <main className="main-content">
                     {currentUser && creationKind ? <>
-                        <ProjectPortfolioPage currentUser={currentUser} onNavigate={handleNavigate} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>
+                        <ProjectPortfolioPage readVersion={pageReadVersion} currentUser={currentUser} onNavigate={handleNavigate} onDeleteProject={handleDeleteProject} onDeleteAction={handleDeleteAction}/>
                         <CreationDialog kind={creationKind} onClose={closeCreation}>
                             {(formActions, outputs) => <>
                                 {renderPage(formActions, outputs)}

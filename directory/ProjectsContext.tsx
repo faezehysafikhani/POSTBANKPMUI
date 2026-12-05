@@ -64,7 +64,7 @@ interface ProjectsState extends PlanningOps, ContractOps {
    * Reads the full project data the first time a screen needs it. Nothing is read just by signing in or refreshing: the portfolio page
    * and the menu numbers have calls of their own, and only screens that work on whole projects ask for this.
    */
-  ensureLoaded: () => void;
+  ensureLoaded: (refresh?: boolean) => void;
   /** Whether the project list (the projects' own fields and approval state, no registers, plans or contracts) has been read. */
   summariesLoaded: boolean;
   /**
@@ -222,7 +222,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   const [projects, setProjects] = React.useState<Project[]>([]);
   const loaded = React.useRef(false);
   /** A screen asked for the full data (see ensureLoaded); until then nothing is read. */
-  const [wanted, setWanted] = React.useState(false);
+  const [wanted, setWanted] = React.useState(0);
   const [loadedOnce, setLoadedOnce] = React.useState(false);
   /** The Workflow instance that decides each register item, by item id. */
   const instanceByItem = React.useRef(new Map<string, string>());
@@ -552,7 +552,10 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     await load();
   }, [load]);
 
-  const ensureLoaded = React.useCallback(() => { directory.ensureAll(); setWanted(true); }, [directory.ensureAll]);
+  const ensureLoaded = React.useCallback((refresh = false) => {
+    directory.ensureAll();
+    setWanted(previous => refresh ? previous + 1 : Math.max(1, previous));
+  }, [directory.ensureAll]);
 
   // Read only once a screen has asked for it. The people and organisation units are read first (the registers refer to people by
   // account name, projects to units by path).
@@ -568,7 +571,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       setWantedSummaries(false);
       loaded.current = false;
       setProjects([]);
-      setWanted(false);
+      setWanted(0);
       setLoadedOnce(false);
     } else if (wanted && directory.ready) {
       void reload();
