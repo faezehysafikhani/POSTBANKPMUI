@@ -1407,10 +1407,44 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         return flatProcessedSchedule.find(a => a.id === detailsModalActivity.id);
     }, [detailsModalActivity, flatProcessedSchedule]);
     const toggleRow = (id: string) => setExpandedRows(prev => ({ ...prev, [id]: !prev[id] }));
-    const renderTaskRows = (tasks: ProjectActivity[], level: number): ReactElement[] => {
-        return tasks.flatMap(task => {
+    const renderTaskRows = (): ReactElement[] => {
+        const rows: ReactElement[] = [];
+        const continuingBranches: number[] = [];
+        const renderSiblings = (tasks: ProjectActivity[], depth: number) => tasks.forEach((task, index) => {
             const isExpanded = !!expandedRows[task.id];
-            const rows: ReactElement[] = [React.createElement("tr", { key: task.id, className: `task-row ${task.isParent ? 'parent-task summary-row' : 'child-task'}` }, React.createElement("td", { style: { paddingInlineStart: `${level * 20 + 10}px` } }, React.createElement("div", { className: "task-name-cell" }, task.isParent && React.createElement("button", { className: "expand-collapse-icon", onClick: () => toggleRow(task.id) }, React.createElement("span", { className: "material-symbols-outlined" }, isExpanded ? 'expand_more' : (language === 'fa' ? 'chevron_left' : 'chevron_right'))), task.id === 'project-root' ? React.createElement("strong", null, task.name) : React.createElement("input", { type: "text", value: task.name, onChange: (e: ChangeEvent<HTMLInputElement>) => handleUpdate(task.id, 'name', e.target.value), disabled: isReadOnly }))), React.createElement("td", null, task.id !== 'project-root' && !task.isParent && !isReadOnly ?
+            const hasChildren = !!task.children?.length;
+            const hasNextSibling = index < tasks.length - 1;
+            const isRoot = task.id === 'project-root';
+            rows.push(React.createElement("tr", { key: task.id, className: `task-row ${task.isParent ? 'parent-task summary-row' : 'child-task'}` },
+                <td className="schedule-hierarchy-cell" style={{ '--wbs-depth': depth } as React.CSSProperties}>
+                    <span className={`schedule-hierarchy-guides${depth > 0 ? ' has-branch' : ''}`} aria-hidden="true">
+                        {continuingBranches.map(branchDepth => (
+                            <span key={branchDepth} className="schedule-hierarchy-line"
+                                style={{ '--wbs-line-depth': branchDepth } as React.CSSProperties} />
+                        ))}
+                        {depth > 0 && (
+                            <span className={`schedule-hierarchy-line${hasNextSibling ? '' : ' ends-at-node'}`}
+                                style={{ '--wbs-line-depth': depth - 1 } as React.CSSProperties} />
+                        )}
+                        {isExpanded && hasChildren && <span className="schedule-hierarchy-line starts-at-node" />}
+                    </span>
+                    <div className="task-name-cell">
+                        <span className="schedule-hierarchy-toggle">
+                            {hasChildren && (
+                                <button type="button" className="expand-collapse-icon" onClick={() => toggleRow(task.id)}
+                                    aria-expanded={isExpanded} aria-label={task.name}>
+                                    <span className="material-symbols-outlined" aria-hidden="true">
+                                        {isExpanded ? 'expand_more' : (language === 'fa' ? 'chevron_left' : 'chevron_right')}
+                                    </span>
+                                </button>
+                            )}
+                        </span>
+                        {isRoot ? <strong>{task.name}</strong> : (
+                            <input type="text" value={task.name} title={task.name}
+                                onChange={e => handleUpdate(task.id, 'name', e.target.value)} disabled={isReadOnly} />
+                        )}
+                    </div>
+                </td>, React.createElement("td", null, task.id !== 'project-root' && !task.isParent && !isReadOnly ?
                     React.createElement("input", {
                         type: language === 'fa' ? "text" : "number",
                         min: 1,
@@ -1470,12 +1504,18 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
                             style: { width: '60px', textAlign: 'center' },
                             disabled: isReadOnly
                         }) :
-                        `${language === 'fa' ? toPersianDigits(Math.round(task.actualProgress || 0)) : Math.round(task.actualProgress || 0)}%`), React.createElement("td", { className: "action-cell" }, task.id !== 'project-root' && React.createElement(Fragment, null, React.createElement("button", { onClick: () => setDetailsModalActivity(task), className: "action-icon", title: t('activityDetails') }, React.createElement("span", { className: "material-symbols-outlined" }, "info")), !isReadOnly && React.createElement("button", { onClick: () => handleAddActivity(task.id), className: "action-icon add-sub-item-icon", title: t('addSubActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "add_task")), !isReadOnly && React.createElement("button", { onClick: () => handleDeleteActivity(task.id), className: "action-icon delete", title: t('deleteActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "delete")))))];
+                        `${language === 'fa' ? toPersianDigits(Math.round(task.actualProgress || 0)) : Math.round(task.actualProgress || 0)}%`), React.createElement("td", { className: "action-cell" }, task.id !== 'project-root' && React.createElement(Fragment, null, React.createElement("button", { onClick: () => setDetailsModalActivity(task), className: "action-icon", title: t('activityDetails') }, React.createElement("span", { className: "material-symbols-outlined" }, "info")), !isReadOnly && React.createElement("button", { onClick: () => handleAddActivity(task.id), className: "action-icon add-sub-item-icon", title: t('addSubActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "add_task")), !isReadOnly && React.createElement("button", { onClick: () => handleDeleteActivity(task.id), className: "action-icon delete", title: t('deleteActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "delete"))))));
             if (isExpanded && task.children) {
-                rows.push(...renderTaskRows(task.children, level + 1));
+                // A following sibling keeps this branch running through the entire visible subtree.
+                if (depth > 0 && hasNextSibling)
+                    continuingBranches.push(depth - 1);
+                renderSiblings(task.children, depth + 1);
+                if (depth > 0 && hasNextSibling)
+                    continuingBranches.pop();
             }
-            return rows;
         });
+        renderSiblings(processedSchedule, 0);
+        return rows;
     };
     return (React.createElement("div", null, activityForModal && React.createElement(ActivityDetailsModal, {
         activity: activityForModal,
@@ -1531,7 +1571,7 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
             const lvl = parseInt(e.target.value, 10) || 1;
             handleWbsLevelChange(lvl);
         }
-    }, Array.from({ length: maxScheduleLevel }, (_, i) => i + 1).map(lvl => React.createElement("option", { key: lvl, value: lvl }, language === 'fa' ? `سطح ${toPersianDigits(lvl)}` : `Level ${lvl}`))))), !isReadOnly && React.createElement("div", { className: "toolbar-actions-right", style: { marginInlineStart: 'auto' } }, null)), React.createElement("div", { className: "schedule-table-container" }, React.createElement("table", { className: "schedule-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { className: "th-name" }, t('activityName')), React.createElement("th", { className: "th-short" }, t('durationDays')), React.createElement("th", { className: "th-date" }, t('startDate')), React.createElement("th", { className: "th-date" }, t('endDate')), React.createElement("th", { className: "th-weight" }, t('weight')), React.createElement("th", { className: "th-assign" }, t('assignedTo')), React.createElement("th", { className: "th-assign" }, language === 'fa' ? 'تایید‌کننده' : 'Approver'), React.createElement("th", { className: "th-progress" }, t('plannedPercent')), React.createElement("th", { className: "th-progress" }, t('actualPercent')), React.createElement("th", { className: "th-actions" }, t('actions')))), React.createElement("tbody", null, processedSchedule.length > 0 && renderTaskRows(processedSchedule, 0))))));
+    }, Array.from({ length: maxScheduleLevel }, (_, i) => i + 1).map(lvl => React.createElement("option", { key: lvl, value: lvl }, language === 'fa' ? `سطح ${toPersianDigits(lvl)}` : `Level ${lvl}`))))), !isReadOnly && React.createElement("div", { className: "toolbar-actions-right", style: { marginInlineStart: 'auto' } }, null)), React.createElement("div", { className: "schedule-table-container" }, React.createElement("table", { className: "schedule-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { className: "th-name" }, t('activityName')), React.createElement("th", { className: "th-short" }, t('durationDays')), React.createElement("th", { className: "th-date" }, t('startDate')), React.createElement("th", { className: "th-date" }, t('endDate')), React.createElement("th", { className: "th-weight" }, t('weight')), React.createElement("th", { className: "th-assign" }, t('assignedTo')), React.createElement("th", { className: "th-assign" }, language === 'fa' ? 'تایید‌کننده' : 'Approver'), React.createElement("th", { className: "th-progress" }, t('plannedPercent')), React.createElement("th", { className: "th-progress" }, t('actualPercent')), React.createElement("th", { className: "th-actions" }, t('actions')))), React.createElement("tbody", null, renderTaskRows())))));
 };
 export const ProjectKanbanTab = ({ project, users, progressUpdates, onAddKanbanStatusUpdate, isReadOnly = false }: {
     project: Project;

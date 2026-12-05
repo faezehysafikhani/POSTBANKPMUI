@@ -3381,6 +3381,106 @@ html[lang="fa"] .org-chart-tree ul ul::before{
     color: black;
 }
 
+.schedule-table td.schedule-hierarchy-cell {
+    --wbs-step: 22px;
+    --wbs-origin: 12px;
+    --wbs-line-color: color-mix(in srgb, var(--text-color) 38%, transparent);
+    position: relative;
+    text-align: start;
+    padding-inline-start: calc(var(--wbs-origin) + var(--wbs-depth) * var(--wbs-step) + 6px);
+}
+
+.schedule-hierarchy-guides {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.schedule-hierarchy-line {
+    position: absolute;
+    inset-inline-start: calc(var(--wbs-origin) + var(--wbs-line-depth, var(--wbs-depth)) * var(--wbs-step));
+    inset-block: 0;
+    inline-size: 1px;
+    background: var(--wbs-line-color);
+}
+
+.schedule-hierarchy-line.ends-at-node {
+    inset-block-end: 50%;
+}
+
+.schedule-hierarchy-line.starts-at-node {
+    inset-block-start: 50%;
+}
+
+.schedule-hierarchy-guides.has-branch::before,
+.schedule-hierarchy-guides.has-branch::after {
+    --wbs-node-offset: calc(var(--wbs-origin) + var(--wbs-depth) * var(--wbs-step));
+    content: "";
+    position: absolute;
+    inset-block-start: 50%;
+}
+
+.schedule-hierarchy-guides.has-branch::before {
+    inset-inline-start: calc(var(--wbs-node-offset) - var(--wbs-step));
+    inline-size: var(--wbs-step);
+    block-size: 1px;
+    background: var(--wbs-line-color);
+}
+
+.schedule-hierarchy-guides.has-branch::after {
+    inset-inline-start: calc(var(--wbs-node-offset) - 2px);
+    margin-block-start: -2px;
+    inline-size: 5px;
+    block-size: 5px;
+    border-radius: 50%;
+    background: var(--primary-color);
+}
+
+.schedule-hierarchy-cell .task-name-cell {
+    min-inline-size: 11rem;
+}
+
+.schedule-hierarchy-cell .task-name-cell input {
+    flex: 1;
+    min-inline-size: 0;
+}
+
+.schedule-hierarchy-cell .task-name-cell input:not(:focus) {
+    text-overflow: ellipsis;
+}
+
+.schedule-hierarchy-cell .task-name-cell strong {
+    overflow-wrap: anywhere;
+}
+
+@layer postbank-type-weights {
+    .schedule-table .summary-row .schedule-hierarchy-cell input {
+        font-weight: 600 !important;
+    }
+
+    .schedule-table .schedule-hierarchy-cell strong {
+        font-weight: 700 !important;
+    }
+}
+
+.schedule-hierarchy-toggle {
+    flex: 0 0 24px;
+}
+
+.schedule-hierarchy-cell .expand-collapse-icon {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 24px;
+    block-size: 24px;
+    padding: 0;
+}
+
+.schedule-table .schedule-hierarchy-cell .expand-collapse-icon .material-symbols-outlined {
+    font-size: 18px;
+    color: var(--text-color);
+}
+
 /* Gantt Chart, WBS & Org Chart Modals */
 .modal-content.gantt-modal,
 .modal-content.wbs-modal,
