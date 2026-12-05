@@ -24,6 +24,8 @@ import { OrgChartModal, ProjectHistoryModal, ActionHistoryModal, RiskModal, Stak
 import type { SaveMode } from '../components/Modals';
 import { ProjectTeamTab, ProjectRisksTab, ProjectStakeholdersTab, ProjectStatusTab, ProjectDelayReasonsTab, ProjectDocumentsTab, ProjectScheduleTab, ProjectKanbanTab, ProjectActionsTab, ProjectSettingsTab, ProjectSprintsTab, ProjectContractsTab, ProjectInvoicesTab } from '../components/ProjectTabs';
 import { ProjectCharterForm } from '../components/Forms';
+import type { SettingsDraft } from '../components/ProjectSettingsTab';
+import { isProjectOperational, isTabLocked, LOCKED_TAB_MESSAGE } from '../services/projectReadiness';
 import { PerformanceIndicator, ProgressBar } from '../components/Indicators';
 import { ProjectCountCard, PieDoughnutChart, HorizontalBarChart, GaugeChart, CostStatCard, SwitchableChartCard } from '../components/Charts';
 import { SCurveChartInline, AgileProgressChartInline } from '../components/DashboardCharts';
@@ -199,6 +201,18 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         return () => window.removeEventListener('beforeunload', warn);
     }, [scheduleDirty]);
     const settingsSaveRef = useRef<(() => Promise<void> | void) | null>(null);
+    // One definition, the backend's: the project's first charter is approved (see services/projectReadiness).
+    const operational = isProjectOperational(projectData);
+    // The project's settings edited on screen and not saved (kept here so changing tab, or the charter getting its id, loses nothing).
+    // Only the settings tab's own save sends them; nothing else does.
+    const [settingsDraft, setSettingsDraft] = useState<SettingsDraft | null>(null);
+    useEffect(() => {
+        if (!settingsDraft)
+            return;
+        const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [settingsDraft]);
 
     /** The project exists on the backend now (created, or created but not sent): the page keeps working on that one and holds its real id. */
     const adoptSaved = (saved: Project, sent: Partial<Project>) => {
@@ -253,6 +267,18 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         // Sending the charter goes back to the portfolio: a team picked here but not saved would be lost without a word.
         if (teamDirty && !(await appConfirm(fa0 ? 'تیم پروژه هنوز ذخیره نشده و با ارسال منشور از دست می‌رود. ادامه می‌دهید؟' : 'The team has not been saved and would be lost. Continue?')))
             return;
+        // The approval runs on the settings the backend HOLDS. Settings edited here but not saved are not those: say so, never save them silently.
+        if (settingsDraft) {
+            const choice = await appChoice(fa0 ? 'تنظیمات ذخیره‌نشده' : 'Unsaved settings',
+                fa0 ? 'تنظیمات پروژه (از جمله گردش کار تأیید منشور) هنوز ذخیره نشده است. اگر الان ارسال کنید، منشور براساس تنظیمات ذخیره‌شده‌ی قبلی (گردش کار موجود) به تأیید می‌رود و تنظیمات ذخیره‌نشده‌ی شما اعمال نمی‌شود.'
+                    : 'The project settings (including the charter approval chain) are not saved yet. If you send now, the charter goes to approval on the settings that are stored, not on your unsaved ones.',
+                fa0 ? ['رفتن به تنظیمات', 'ارسال با تنظیمات ذخیره‌شده'] : ['Go to settings', 'Send with the saved settings']);
+            if (choice !== 1) {
+                if (choice === 0)
+                    setActiveTab('settings');
+                return;
+            }
+        }
         await saveCharter('sent');
     };
     /** The team tab's own save: only the team goes to the backend, and only for a project that exists. */
@@ -323,10 +349,10 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const fa = language === 'fa';
     // The money figures of a project's contracts (what they are worth, what was invoiced) are read from the backend when one of those tabs opens.
     useEffect(() => {
-        if ((activeTab === 'contracts' || activeTab === 'invoices') && existingProject?.id)
+        if ((activeTab === 'contracts' || activeTab === 'invoices') && existingProject?.id && operational)
             void registers.refreshContracts(existingProject.id);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeTab, existingProject?.id]);
+    }, [activeTab, existingProject?.id, operational]);
     // The page keeps its own copy of the project while it is being edited; the registers are not part of that edit, so they always follow
     // what the backend last returned.
     const liveProject = registers.projects.find(p => p.id === existingProject?.id);
@@ -372,7 +398,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const actionsState = useActions();
     useEffect(() => {
         const id = existingProject?.id;
-        if (!id)
+        // A locked section (the first charter is not approved yet) reads nothing: no data request for it is made.
+        if (!id || isTabLocked(activeTab, operational))
             return;
         const sections: ProjectSection[] = TAB_SECTIONS[activeTab] ?? [];
         sections.forEach(section => void registers.ensureProjectSection(id, section));
@@ -385,7 +412,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         if (activeTab === 'schedule' && existingProject.type === 'waterfall')
             void registers.loadSnapshots(id);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeTab, existingProject?.id]);
+    }, [activeTab, existingProject?.id, operational]);
     /** Runs a register change; a refusal is shown as the backend worded it. Returns whether it went through. */
     const runChange = async (change: (projectId: string) => Promise<{
         ok: boolean;
@@ -643,12 +670,12 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                 return isSubmitter || isAdmin || isPM || isOwner || isApprover;
             });
         };
-        // A tab whose data lives on the backend under a project id: until the charter has been saved (as a draft) there is no project to ask
-        // for or to save into, so nothing is mounted, requested or sent - the person is told what to do instead. Nothing is created for them.
-        if (!projectData.id && activeTab !== 'charter' && activeTab !== 'team') {
-            return React.createElement("div", { className: "info-banner", role: "status", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: 'var(--secondary-color)', border: '1px solid var(--border-color)' } },
-                fa0 ? 'این بخش پس از ذخیره‌ی پیش‌نویس منشور پروژه قابل ثبت است. در تب «منشور پروژه» دکمه‌ی ذخیره را بزنید؛ پروژه بدون اطلاع شما ایجاد نمی‌شود و هیچ بخش دیگری هم خودکار ذخیره نمی‌شود.'
-                    : 'This section can be filled in once the charter has been saved as a draft. Use Save on the charter tab; nothing is created or saved for you.');
+        // The business lock: until the project's FIRST charter is approved only the charter and the settings are usable. A locked section is
+        // not mounted at all - nothing of it is built or requested - and the person is told what unlocks it. (Permissions are separate.)
+        if (isTabLocked(activeTab, operational)) {
+            return React.createElement("div", { className: "info-banner locked-tab-notice", role: "status", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: 'var(--secondary-color)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '0.5rem' } },
+                React.createElement("span", { className: "material-symbols-outlined", "aria-hidden": true }, "lock"),
+                fa0 ? LOCKED_TAB_MESSAGE.fa : LOCKED_TAB_MESSAGE.en);
         }
         switch (activeTab) {
             case 'charter':
@@ -826,7 +853,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         currentUser: currentUser,
                         users: users,
                         isReadOnly: !mayIn('Projects.Edit'),
-                        saveRef: settingsSaveRef
+                        saveRef: settingsSaveRef,
+                        draft: settingsDraft,
+                        onDraftChange: setSettingsDraft
                     });
                 }
                 break; // Fall through for placeholder
@@ -929,6 +958,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     // The toolbar under the tabs. It shows the buttons of the tab that is open and nothing else: each button calls that tab's own handler and
     // is shown under that tab's own permission (the same checks the header buttons had). A tab with no such operation has no such button.
     const buildToolbar = (): ToolbarAction[] => {
+        // A locked section has nothing to add, save, send or export.
+        if (isTabLocked(activeTab, operational))
+            return [];
         const hasId = !!projectData.id;
         const approvedEdit = isEditing && projectData.approvalStatus === 'Approved';
         const addTitle = (key: TranslationKey | null, fallbackFa: string, fallbackEn: string) => key ? t(key) : (fa0 ? fallbackFa : fallbackEn);
@@ -972,7 +1004,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             // schedule's approval, by the project's own workflow settings).
             own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void scheduleSaveRef.current?.(), busy: savingSchedule });
         }
-        else if (activeTab === 'settings' && hasId && projectData.type === 'waterfall' && mayIn('Projects.Edit')) {
+        else if (activeTab === 'settings' && projectData.type === 'waterfall' && mayIn('Projects.Edit')) {
             own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void settingsSaveRef.current?.() });
         }
         const sendDrafts: ToolbarAction[] = [];
@@ -1044,14 +1076,21 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     }), React.createElement("div", { className: "page-header", style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' } }, React.createElement("h2", { style: { margin: 0 } }, isEditing
         ? (projectData.name || (language === 'fa' ? `ویرایش ${t(projectTypeTranslations[projectType])}` : `${t('edit')} ${t(projectTypeTranslations[projectType])}`))
         : (language === 'fa' ? `${t(projectTypeTranslations[projectType])} جدید` : `${t('newProject')} ${t(projectTypeTranslations[projectType])}`)), React.createElement("div", { className: "page-header-actions form-header-actions", style: { display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' } }, formActions, React.createElement("button", { onClick: () => onNavigate(backTarget), className: "back-button", title: isEditing ? t('backToPortfolio') : t('backToProjectTypes'), "aria-label": isEditing ? t('backToPortfolio') : t('backToProjectTypes') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, backIcon)))), React.createElement("nav", { className: "tabs-nav" }, projectTabs.map(tab => {
-        // No tab is locked just because the project has no id yet; what each one can do without a project is explained inside it.
+        // A section is locked until the first charter is approved (not because the project has no id, and not by permission): it shows a lock
+        // and says why; opening it shows the same explanation and loads nothing.
+        const locked = isTabLocked(tab.id, operational);
+        const why = fa0 ? LOCKED_TAB_MESSAGE.fa : LOCKED_TAB_MESSAGE.en;
         return React.createElement("button", {
             key: tab.id,
-            className: `tab-item ${activeTab === tab.id ? 'active' : ''}`,
+            className: `tab-item ${activeTab === tab.id ? 'active' : ''} ${locked ? 'tab-locked' : ''}`,
             onClick: () => void switchTab(tab.id),
             role: "tab",
-            "aria-selected": activeTab === tab.id
-        } as React.HTMLAttributes<HTMLButtonElement>, tab.name);
+            title: locked ? why : undefined,
+            "aria-selected": activeTab === tab.id,
+            "aria-label": locked ? `${tab.name} - ${why}` : undefined,
+            "data-locked": locked ? 'true' : undefined,
+            style: locked ? { opacity: 0.6 } : undefined
+        } as React.HTMLAttributes<HTMLButtonElement>, locked ? React.createElement("span", { className: "material-symbols-outlined", "aria-hidden": true, style: { fontSize: '1rem', verticalAlign: 'middle', marginInlineEnd: '0.25rem' } }, "lock") : null, tab.name);
     })), React.createElement(ProjectToolbar, { tabId: activeTab, actions: buildToolbar(), outputs: outputActions }), React.createElement("div", { className: "tab-content" }, renderActiveTabContent())));
 };
 // --- ProjectPortfolioPage ---

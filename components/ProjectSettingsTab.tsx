@@ -1,5 +1,5 @@
 import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
-import React, { useState, useEffect, useMemo, useContext, ChangeEvent, ReactElement, Fragment } from 'react';
+import React, { useState, useEffect, useMemo, useContext, useRef, ChangeEvent, ReactElement, Fragment } from 'react';
 import { LocalizationContext, ThemeContext } from '../context';
 import {
     User, Project, ScheduleSnapshot, WorkflowEntityType, DynamicWorkflowSettings,
@@ -11,6 +11,26 @@ import { DynamicWorkflowSettingsEditor } from './DynamicWorkflowSettingsEditor';
 import { emptyWorkflowSettings, TABS_OF_ENTITY, useGovernance } from '../directory/GovernanceContext';
 
 import { ProjectAccessPanel } from './projectAccess/ProjectAccessPanel';
+import { isProjectOperational, LOCKED_TAB_MESSAGE } from '../services/projectReadiness';
+
+/**
+ * The settings of a project as the person has them on screen. While the project does not exist on the backend yet (no id) - or has
+ * unsaved edits - the page keeps this, so changing tab does not lose it. It is only ever saved by this tab's own save button.
+ */
+export interface SettingsDraft {
+    weightingType: Project['weightingType'];
+    plannedProgressType: Project['plannedProgressType'];
+    timeWeightFactor: number;
+    costWeightFactor: number;
+    complexityWeightFactor: number;
+    enabledTabs: string[];
+    tabWorkflows: Record<string, boolean>;
+    customWorkflow: DynamicWorkflowSettings;
+    contractPermissions: ProjectContractPermissions;
+    invoicePermissions: ProjectInvoicePermissions;
+    /** What the screen looked like before the person changed anything: a value set back to it is not a change. */
+    baseline: string;
+}
 
 export const ProjectSettingsTab = ({
     project,
@@ -24,7 +44,9 @@ export const ProjectSettingsTab = ({
     currentUser,
     users = [],
     isReadOnly = false,
-    saveRef
+    saveRef,
+    draft,
+    onDraftChange
 }: {
     project: Project,
     calendar?: Calendar,
@@ -38,7 +60,11 @@ export const ProjectSettingsTab = ({
     users?: User[],
     isReadOnly?: boolean,
     /** The toolbar's save button asks this tab to run its own save (the same one its section buttons run). */
-    saveRef?: React.MutableRefObject<(() => Promise<void> | void) | null>
+    saveRef?: React.MutableRefObject<(() => Promise<void> | void) | null>,
+    /** Unsaved settings the page kept for this project (or for the project not yet created). */
+    draft?: SettingsDraft | null,
+    /** Reports the unsaved settings (null once saved or when nothing differs from what is stored). */
+    onDraftChange?: (draft: SettingsDraft | null) => void
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     const { theme } = useContext(ThemeContext);
@@ -70,22 +96,22 @@ export const ProjectSettingsTab = ({
 
     // A progress record is always taken for today (the backend dates it); the name is only a label.
     const sCurveDates: string[] = [];
-    const [localWeightingType, setLocalWeightingType] = useState(project.weightingType || 'manual');
-    const [localPlannedProgressType, setLocalPlannedProgressType] = useState(project.plannedProgressType || 'continuous');
-    const [timeWeightFactor, setTimeWeightFactor] = useState(project.timeWeightFactor || 34);
-    const [costWeightFactor, setCostWeightFactor] = useState(project.costWeightFactor || 33);
-    const [complexityWeightFactor, setComplexityWeightFactor] = useState(project.complexityWeightFactor || 33);
+    const [localWeightingType, setLocalWeightingType] = useState(draft?.weightingType ?? (project.weightingType || 'manual'));
+    const [localPlannedProgressType, setLocalPlannedProgressType] = useState(draft?.plannedProgressType ?? (project.plannedProgressType || 'continuous'));
+    const [timeWeightFactor, setTimeWeightFactor] = useState(draft?.timeWeightFactor ?? (project.timeWeightFactor || 34));
+    const [costWeightFactor, setCostWeightFactor] = useState(draft?.costWeightFactor ?? (project.costWeightFactor || 33));
+    const [complexityWeightFactor, setComplexityWeightFactor] = useState(draft?.complexityWeightFactor ?? (project.complexityWeightFactor || 33));
     // Which sections the project shows, who may see its contracts and invoices, and the project's own approval chains are the backend's;
     // they are edited here as a draft and saved together.
     const governance = useGovernance();
     const stored = governance.settingsOf(project.id);
     const ALL_TABS = ['charter', 'schedule', 'team', 'risks', 'stakeholders', 'status', 'delays', 'docs', 'actions', 'contracts', 'invoices'];
-    const [localEnabledTabs, setLocalEnabledTabs] = useState<string[]>(stored.enabledTabs ?? ALL_TABS);
+    const [localEnabledTabs, setLocalEnabledTabs] = useState<string[]>(draft?.enabledTabs ?? stored.enabledTabs ?? ALL_TABS);
     /** By tab: the project has its own approval chain for it. */
-    const [localTabWorkflows, setLocalTabWorkflows] = useState<Record<string, boolean>>({});
-    const [localCustomWorkflowSettings, setLocalCustomWorkflowSettings] = useState<DynamicWorkflowSettings>(emptyWorkflowSettings());
-    const [contractPermissions, setContractPermissions] = useState<ProjectContractPermissions>(stored.contractPermissions);
-    const [invoicePermissions, setInvoicePermissions] = useState<ProjectInvoicePermissions>(stored.invoicePermissions);
+    const [localTabWorkflows, setLocalTabWorkflows] = useState<Record<string, boolean>>(draft?.tabWorkflows ?? {});
+    const [localCustomWorkflowSettings, setLocalCustomWorkflowSettings] = useState<DynamicWorkflowSettings>(draft?.customWorkflow ?? (project.id ? emptyWorkflowSettings() : governance.workflow));
+    const [contractPermissions, setContractPermissions] = useState<ProjectContractPermissions>(draft?.contractPermissions ?? stored.contractPermissions);
+    const [invoicePermissions, setInvoicePermissions] = useState<ProjectInvoicePermissions>(draft?.invoicePermissions ?? stored.invoicePermissions);
 
     const [activeWorkflowEntity, setActiveWorkflowEntity] = useState<WorkflowEntityType>('charter');
     const [expandedTabId, setExpandedTabId] = useState<string | null>(null);
@@ -93,34 +119,83 @@ export const ProjectSettingsTab = ({
     const projectOwnerId = project.ownerId || 1;
     const isOwner = !!(currentUser && (String(projectOwnerId) === String(currentUser.id) || currentUser.role === 'Admin'));
 
+    const hasId = !!project.id;
+    // The values of this tab as one string: what is on screen now against what was stored when the tab opened.
+    const snapshotOf = () => JSON.stringify({
+        localWeightingType, localPlannedProgressType, timeWeightFactor, costWeightFactor, complexityWeightFactor,
+        localEnabledTabs, localTabWorkflows, localCustomWorkflowSettings, contractPermissions, invoicePermissions
+    });
+    const baselineRef = useRef<string | null>(draft?.baseline ?? null);
+    const [ready, setReady] = useState(!!draft);
+    const [rebaseTick, setRebaseTick] = useState(0);
+    /** What was just read from the backend is the new "unchanged": taken from the next render, once the values are in place. */
+    const rebase = () => { baselineRef.current = null; setRebaseTick(n => n + 1); };
+    const currentSnapshot = snapshotOf();
+    const dirty = ready && baselineRef.current !== null && currentSnapshot !== baselineRef.current;
+    const dirtyRef = useRef(dirty);
+    dirtyRef.current = dirty;
+    // A value set back to what was stored is not a change.
     useEffect(() => {
+        if (ready && baselineRef.current === null) baselineRef.current = currentSnapshot;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ready, rebaseTick]);
+    useEffect(() => {
+        if (!ready || baselineRef.current === null || !onDraftChange) return;
+        onDraftChange(dirty ? {
+            weightingType: localWeightingType, plannedProgressType: localPlannedProgressType, timeWeightFactor, costWeightFactor, complexityWeightFactor,
+            enabledTabs: localEnabledTabs, tabWorkflows: localTabWorkflows, customWorkflow: localCustomWorkflowSettings,
+            contractPermissions, invoicePermissions, baseline: baselineRef.current
+        } : null);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentSnapshot, ready]);
+
+    // What the backend holds follows into the screen - except over the person's own unsaved edits.
+    useEffect(() => {
+        if (dirtyRef.current) return;
         setLocalWeightingType(project.weightingType || 'manual');
         setLocalPlannedProgressType(project.plannedProgressType || 'continuous');
         setTimeWeightFactor(project.timeWeightFactor || 34);
         setCostWeightFactor(project.costWeightFactor || 33);
         setComplexityWeightFactor(project.complexityWeightFactor || 33);
+        rebase();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [project]);
 
-    // The sections / access settings follow what the backend holds for this project.
+    // The sections / access settings follow what the backend holds for this project. A project not created yet has none: the defaults.
     useEffect(() => {
+        if (dirtyRef.current) return;
         const settings = governance.settingsOf(project.id);
         setLocalEnabledTabs(settings.enabledTabs ?? ALL_TABS);
         setContractPermissions(settings.contractPermissions);
         setInvoicePermissions(settings.invoicePermissions);
+        rebase();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [project.id, governance.projectSettings]);
 
     // The approval chains that apply to this project (its own where it has one, otherwise the organisation's), read when the tab opens.
+    // Before the project exists there is no project to ask: the organisation's chains are the starting point, and nothing is requested with an empty id.
+    useEffect(() => { governance.ensureSettings(); }, []);
     useEffect(() => {
         let cancelled = false;
+        if (!project.id) {
+            if (!dirtyRef.current) {
+                setLocalTabWorkflows({});
+                setLocalCustomWorkflowSettings(governance.workflow);
+                rebase();
+                setReady(true);
+            }
+            return;
+        }
         void governance.loadProjectWorkflow(project.id).then(view => {
-            if (cancelled || !view) return;
+            if (cancelled || !view || dirtyRef.current) return;
             setLocalTabWorkflows(view.custom);
             setLocalCustomWorkflowSettings(view.settings);
+            rebase();
+            setReady(true);
         });
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [project.id]);
+    }, [project.id, project.id ? 0 : governance.workflow]);
 
     const totalWeightFactor = timeWeightFactor + costWeightFactor + complexityWeightFactor;
 
@@ -176,6 +251,14 @@ export const ProjectSettingsTab = ({
             void appAlert(t('weightFactorsMustSum100'));
             return;
         }
+        // The project is not on the backend yet: nothing can be saved there (no request with an empty id, no hidden project). The edits are
+        // kept on this page; this same button saves them once the charter draft has been saved and the project exists.
+        if (!project.id) {
+            void appAlert(isFa
+                ? 'پروژه هنوز در سرور ایجاد نشده است؛ تنظیمات شما ذخیره نشد و فقط در همین صفحه نگه داشته می‌شود. ابتدا پیش‌نویس منشور را ذخیره کنید، سپس با همین دکمه تنظیمات را ثبت کنید.'
+                : 'The project does not exist on the server yet, so the settings were NOT saved; they are kept on this page. Save the charter draft first, then save the settings here.');
+            return;
+        }
         const failed = async (work: Promise<{ ok: boolean; message?: string }>) => {
             const outcome = await work;
             if (!outcome.ok) void appAlert(outcome.message || (isFa ? 'ذخیره انجام نشد.' : 'The settings could not be saved.'));
@@ -183,6 +266,8 @@ export const ProjectSettingsTab = ({
         };
         if (await failed(governance.saveProjectWorkflow(project.id, { custom: localTabWorkflows, settings: localCustomWorkflowSettings }))) return;
         if (await failed(governance.saveProjectSettings(project.id, { enabledTabs: localEnabledTabs, contractPermissions, invoicePermissions }))) return;
+        baselineRef.current = currentSnapshot;
+        onDraftChange?.(null);
         onSaveSettings({
             weightingType: localWeightingType,
             plannedProgressType: localPlannedProgressType,
@@ -661,7 +746,9 @@ export const ProjectSettingsTab = ({
             ),
 
             // Accordion Body
-            expandedSections.performance && React.createElement("div", { style: { padding: '1.25rem' } },
+            expandedSections.performance && !isProjectOperational(project) && React.createElement("div", { style: { padding: '1.25rem' }, role: 'status' },
+                React.createElement("p", { style: { margin: 0, color: '#648b74', fontSize: '0.85rem' } }, isFa ? LOCKED_TAB_MESSAGE.fa : LOCKED_TAB_MESSAGE.en)),
+            expandedSections.performance && isProjectOperational(project) && React.createElement("div", { style: { padding: '1.25rem' } },
                 React.createElement("div", { className: "inline-form snapshot-form", style: { display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' } },
                     false ? (
                         React.createElement("select", {
@@ -750,6 +837,7 @@ export const ProjectSettingsTab = ({
             )
         ),
         // What each project role may do in this project (shown only where project roles are on).
-        !isReadOnly && React.createElement(ProjectAccessPanel, { projectId: project.id })
+        // Roles are assigned in a project that exists.
+        !isReadOnly && hasId && React.createElement(ProjectAccessPanel, { projectId: project.id })
     );
 };
