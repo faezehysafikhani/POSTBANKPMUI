@@ -650,6 +650,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onEdit: handleEditRisk,
                     onDelete: handleDeleteRisk,
                     isPMOrAdmin: mayIn('Risks.Edit'),
+                    isManager: isProjectManagerLevel,
                     canEdit: allowedIn('Risks.Edit'),
                     canDelete: allowedIn('Risks.Delete'),
                     onApprove: handleApproveRisk,
@@ -672,6 +673,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onEdit: handleEditStakeholder,
                     onDelete: handleDeleteStakeholder,
                     isPMOrAdmin: mayIn('Stakeholders.Edit'),
+                    isManager: isProjectManagerLevel,
                     canEdit: allowedIn('Stakeholders.Edit'),
                     canDelete: allowedIn('Stakeholders.Delete'),
                     onApprove: handleApproveStakeholder,
@@ -692,6 +694,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onEdit: handleEditStatus,
                     onDelete: handleDeleteStatus,
                     isPMOrAdmin: mayIn('ProjectProgress.Edit'),
+                    isManager: isProjectManagerLevel,
                     canEdit: allowedIn('ProjectProgress.Edit'),
                     canDelete: allowedIn('ProjectProgress.Delete'),
                     onApprove: handleApproveStatus,
@@ -707,6 +710,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onEdit: handleEditDelay,
                     onDelete: handleDeleteDelay,
                     isPMOrAdmin: mayIn('DelayReasons.Edit'),
+                    isManager: isProjectManagerLevel,
                     canEdit: allowedIn('DelayReasons.Edit'),
                     canDelete: allowedIn('DelayReasons.Delete'),
                     onApprove: handleApproveDelay,
@@ -733,6 +737,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                     onEdit: handleEditDocument,
                     onDelete: handleDeleteDocument,
                     isPMOrAdmin: mayIn('ProjectDocuments.Edit'),
+                    isManager: isProjectManagerLevel,
                     canEdit: allowedIn('ProjectDocuments.Edit'),
                     canDelete: allowedIn('ProjectDocuments.Delete'),
                     onApprove: handleApproveDocument,
@@ -978,7 +983,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             onClick: () => exportDashboardToLandscapePdf(`${projectData.name || 'Project'}_${activeTab}`)
         }];
         // Same order as the header had: an approved project - the add buttons, then save, then PDF; the others - save and send, PDF, then add.
-        return approvedEdit ? [...adds, ...own, ...pdf, ...sendDrafts] : [...own, ...pdf, ...adds, ...sendDrafts];
+        return approvedEdit ? [...sendDrafts, ...adds, ...own, ...pdf] : [...sendDrafts, ...own, ...pdf, ...adds];
     };
     return (React.createElement("div", { className: "content-container creation-form" }, isRiskModalOpen && React.createElement(RiskModal, {
         isOpen: isRiskModalOpen,

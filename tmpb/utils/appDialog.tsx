@@ -155,18 +155,18 @@ const Dialog: React.FC<{ request: Request }> = ({ request }) => {
         style={{ width: '100%', maxWidth: '28rem', background: '#fff', color: '#1e293b', borderRadius: '1rem', border: '1px solid #e2e8f0', boxShadow: '0 20px 48px rgba(0,0,0,.25)', overflow: 'hidden' }}
         className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl">
         <form onSubmit={(e) => { e.preventDefault(); finish(true); }}>
-          <div className="p-5 space-y-3">
+          <div className="p-5 space-y-3" style={{ padding: '1.25rem' }}>
             <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.9, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }} className="text-sm leading-7 text-slate-800 dark:text-slate-100 whitespace-pre-line">{request.message}</p>
             {request.kind === 'prompt' && (
-              <input ref={inputRef} value={value} onChange={(e) => setValue(e.target.value)}
+              <input ref={inputRef} value={value} onChange={(e) => setValue(e.target.value)} style={{ width: '100%', padding: '0.6rem 0.75rem', borderRadius: '0.75rem', border: '1px solid #e2e8f0', fontSize: '0.875rem' }}
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/40" />
             )}
           </div>
-          <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 rounded-b-2xl">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.5rem', padding: '0.75rem 1.25rem', borderTop: '1px solid #f1f5f9', background: '#f8fafc' }} className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 rounded-b-2xl">
             {request.kind !== 'alert' && (
-              <button type="button" onClick={() => finish(false)} className="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">انصراف</button>
+              <button type="button" onClick={() => finish(false)} style={{ padding: '0.5rem 1rem', borderRadius: '0.75rem', border: 'none', background: 'transparent', color: '#475569', fontWeight: 700, fontSize: '0.875rem', cursor: 'pointer' }} className="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">انصراف</button>
             )}
-            <button ref={okRef} type="submit" className={`px-4 py-2 rounded-xl text-sm font-bold text-white focus:outline-hidden focus:ring-2 cursor-pointer ${okClass}`}>
+            <button ref={okRef} type="submit" style={{ padding: '0.5rem 1rem', borderRadius: '0.75rem', border: 'none', background: danger ? '#e11d48' : '#4f46e5', color: '#fff', fontWeight: 700, fontSize: '0.875rem', cursor: 'pointer' }} className={`px-4 py-2 rounded-xl text-sm font-bold text-white focus:outline-hidden focus:ring-2 cursor-pointer ${okClass}`}>
               {request.kind === 'confirm' ? request.confirmLabel : request.kind === 'prompt' ? 'ذخیره' : 'متوجه شدم'}
             </button>
           </div>

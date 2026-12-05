@@ -74,7 +74,11 @@ export async function loadRegisters(projectIds: string[], people: People, sectio
     if (ids.length === 0) return found;
     const result = await approvals.forSubjects(subjectType, ids);
     note(result);
+    // An item sent again after a rejection has one approval per submission: the newest one is the one to show and to decide.
+    const startedAt = (instance: BackendInstance) => Date.parse(instance.createdAtUtc ?? '') || 0;
     for (const instance of result.value ?? []) {
+      const earlier = found.get(instance.subjectId);
+      if (earlier && startedAt(instance) < startedAt(earlier)) continue;
       found.set(instance.subjectId, instance);
       instanceByItem.set(instance.subjectId, instance.id);
     }

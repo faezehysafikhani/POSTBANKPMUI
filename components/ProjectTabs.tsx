@@ -326,7 +326,7 @@ export const RiskDefinitionsCard = ({ definitions, onSaveDefinitions, language, 
         }) : React.createElement("span", { style: { color: 'var(--text-color, #335541)', lineHeight: 1.4 } }, item.description || '-')));
     })))));
 };
-export const ProjectRisksTab = ({ risks, users = [], onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project, onUpdateRisks, onUpdateRiskDefinitions, onUpdateRiskMatrixColors, onSaveAction, calendars = [], projects = [], owningUnits = [], currentUser }: {
+export const ProjectRisksTab = ({ risks, users = [], onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, isManager = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project, onUpdateRisks, onUpdateRiskDefinitions, onUpdateRiskMatrixColors, onSaveAction, calendars = [], projects = [], owningUnits = [], currentUser }: {
     risks: ProjectRisk[];
     users?: User[];
     onEdit: (risk: ProjectRisk) => void;
@@ -336,6 +336,8 @@ export const ProjectRisksTab = ({ risks, users = [], onEdit, onDelete, isReadOnl
     canEdit?: boolean;
     canDelete?: boolean;
     isPMOrAdmin?: boolean;
+    /** Manager-level (ManageAll, the project's manager or owner): may decide items without being the named approver. */
+    isManager?: boolean;
     onApprove?: (id: string, comment?: string) => void;
     /** Sends a saved draft for approval. */
     onSubmit?: (id: string) => void;
@@ -495,7 +497,7 @@ export const ProjectRisksTab = ({ risks, users = [], onEdit, onDelete, isReadOnl
                 : '-';
             const isCurrentApprover = currentUserId && String(effectiveApproverId) === String(currentUserId);
             // The one who sent it never decides it (the backend refuses it too): no buttons for them.
-            const canApproveThisRisk = (isPMOrAdmin || isCurrentApprover) && String(risk.submittedBy ?? '') !== String(currentUserId ?? '');
+            const canApproveThisRisk = (isManager || isCurrentApprover) && String(risk.submittedBy ?? '') !== String(currentUserId ?? '');
             // Dynamic Row Highlighting based on Probability & Impact matrix cell color
             const normProb = normalizeRiskLevel(risk.probability);
             const normImpact = normalizeRiskLevel(risk.impact);
@@ -730,7 +732,7 @@ export const StakeholderStrategiesCard = ({ strategies, onSaveStrategies, langua
         }) : React.createElement("div", { className: "stakeholder-strat-item-title" }, currentVal));
     })));
 };
-export const ProjectStakeholdersTab = ({ stakeholders = [], users = [], onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project, onUpdateStakeholders, onUpdateStakeholderStrategies, onSaveAction, calendars = [], projects = [], owningUnits = [], currentUser }: {
+export const ProjectStakeholdersTab = ({ stakeholders = [], users = [], onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, isManager = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project, onUpdateStakeholders, onUpdateStakeholderStrategies, onSaveAction, calendars = [], projects = [], owningUnits = [], currentUser }: {
     stakeholders?: ProjectStakeholder[];
     users?: User[];
     onEdit: (stakeholder: ProjectStakeholder) => void;
@@ -740,6 +742,8 @@ export const ProjectStakeholdersTab = ({ stakeholders = [], users = [], onEdit, 
     canEdit?: boolean;
     canDelete?: boolean;
     isPMOrAdmin?: boolean;
+    /** Manager-level (ManageAll, the project's manager or owner): may decide items without being the named approver. */
+    isManager?: boolean;
     onApprove?: (id: string, comment?: string) => void;
     /** Sends a saved draft for approval. */
     onSubmit?: (id: string) => void;
@@ -872,7 +876,7 @@ export const ProjectStakeholdersTab = ({ stakeholders = [], users = [], onEdit, 
             const effectiveApproverId = isPending ? (sh.currentApproverId ?? project?.projectManagerId) : sh.approvalHistory?.slice().reverse().find(h => h.action !== 'Submitted')?.actorId;
             const approverUser = users?.find(u => String(u.id) === String(effectiveApproverId));
             const approverDisplay = approverUser ? (approverUser.name ? `${approverUser.name} (${approverUser.username})` : approverUser.username) : '-';
-            const canApproveThisItem = currentUserId && (String(effectiveApproverId) === String(currentUserId) || isPMOrAdmin) && String(sh.submittedBy ?? '') !== String(currentUserId);
+            const canApproveThisItem = currentUserId && (String(effectiveApproverId) === String(currentUserId) || isManager) && String(sh.submittedBy ?? '') !== String(currentUserId);
             const pVal = sh.power === 'Low' ? 'Low' : 'High';
             const iVal = sh.interest === 'Low' ? 'Low' : 'High';
             const strategyText = sh.strategy || getStakeholderStrategy(pVal, iVal, language, effectiveStrategies);
@@ -952,7 +956,7 @@ export const ProjectStakeholdersTab = ({ stakeholders = [], users = [], onEdit, 
         isReadOnly: isReadOnly || !isPMOrAdmin
     }))))));
 };
-export const ProjectStatusTab = ({ statusUpdates, users, onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project }: {
+export const ProjectStatusTab = ({ statusUpdates, users, onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, isManager = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project }: {
     statusUpdates: ProjectStatusUpdate[];
     users?: User[];
     onEdit: (update: ProjectStatusUpdate) => void;
@@ -962,6 +966,8 @@ export const ProjectStatusTab = ({ statusUpdates, users, onEdit, onDelete, isRea
     canEdit?: boolean;
     canDelete?: boolean;
     isPMOrAdmin?: boolean;
+    /** Manager-level (ManageAll, the project's manager or owner): may decide items without being the named approver. */
+    isManager?: boolean;
     onApprove?: (id: string, comment?: string) => void;
     /** Sends a saved draft for approval. */
     onSubmit?: (id: string) => void;
@@ -1018,7 +1024,7 @@ export const ProjectStatusTab = ({ statusUpdates, users, onEdit, onDelete, isRea
             const effectiveApproverId = isPending ? (update.currentApproverId ?? project?.projectManagerId) : update.approvalHistory?.slice().reverse().find(h => h.action !== 'Submitted')?.actorId;
             const approverUser = users?.find(u => String(u.id) === String(effectiveApproverId));
             const approverDisplay = approverUser ? (approverUser.name ? `${approverUser.name} (${approverUser.username})` : approverUser.username) : '-';
-            const canApproveThisItem = currentUserId && (String(effectiveApproverId) === String(currentUserId) || isPMOrAdmin) && String(update.submittedBy ?? '') !== String(currentUserId);
+            const canApproveThisItem = currentUserId && (String(effectiveApproverId) === String(currentUserId) || isManager) && String(update.submittedBy ?? '') !== String(currentUserId);
             return React.createElement("tr", { key: update.id }, React.createElement("td", null, language === 'fa' ? toPersianDigits(index + 1) : index + 1), React.createElement("td", null, formatDate(update.date, language)), React.createElement("td", null, update.description), React.createElement("td", null, users?.find(u => String(u.id) === String(update.submittedBy))?.username || '-'), React.createElement("td", null, approverDisplay), !hideApprovalStatus && React.createElement("td", { style: { textAlign: 'center' } }, isDraft && React.createElement("span", { className: "badge", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#e5e7eb', color: '#374151', fontWeight: 500, whiteSpace: 'nowrap' } }, language === 'fa' ? 'پیش‌نویس' : 'Draft'), isPending && React.createElement("span", { className: "badge badge-yellow", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#fef3c7', color: '#d97706', fontWeight: 500, whiteSpace: 'nowrap' } }, language === 'fa' ? 'در انتظار تایید' : 'Pending Approval'), isRejected && React.createElement("span", { className: "badge badge-red", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#fee2e2', color: '#dc2626', fontWeight: 500, whiteSpace: 'nowrap' } }, language === 'fa' ? 'عدم تایید' : 'Rejected'), (!isPending && !isRejected && !isDraft) && React.createElement("span", { className: "badge badge-green", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#dcfce7', color: '#15803d', fontWeight: 500, whiteSpace: 'nowrap' } }, language === 'fa' ? 'تایید شده' : 'Approved')), React.createElement("td", { className: "action-cell" }, React.createElement("button", {
                 onClick: () => setHistoryModalInfo({
                     title: update.description,
@@ -1034,7 +1040,7 @@ export const ProjectStatusTab = ({ statusUpdates, users, onEdit, onDelete, isRea
         })
         : React.createElement("tr", null, React.createElement("td", { colSpan: 6 + (hideApprovalStatus ? 0 : 1), style: { textAlign: 'center' } }, t('noStatusUpdates')))))));
 };
-export const ProjectDelayReasonsTab = ({ delayReasons, users, onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project }: {
+export const ProjectDelayReasonsTab = ({ delayReasons, users, onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, isManager = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project }: {
     delayReasons: ProjectDelayReason[];
     users?: User[];
     onEdit: (reason: ProjectDelayReason) => void;
@@ -1044,6 +1050,8 @@ export const ProjectDelayReasonsTab = ({ delayReasons, users, onEdit, onDelete, 
     canEdit?: boolean;
     canDelete?: boolean;
     isPMOrAdmin?: boolean;
+    /** Manager-level (ManageAll, the project's manager or owner): may decide items without being the named approver. */
+    isManager?: boolean;
     onApprove?: (id: string, comment?: string) => void;
     /** Sends a saved draft for approval. */
     onSubmit?: (id: string) => void;
@@ -1100,7 +1108,7 @@ export const ProjectDelayReasonsTab = ({ delayReasons, users, onEdit, onDelete, 
             const effectiveApproverId = isPending ? (reason.currentApproverId ?? project?.projectManagerId) : reason.approvalHistory?.slice().reverse().find(h => h.action !== 'Submitted')?.actorId;
             const approverUser = users?.find(u => String(u.id) === String(effectiveApproverId));
             const approverDisplay = approverUser ? (approverUser.name ? `${approverUser.name} (${approverUser.username})` : approverUser.username) : '-';
-            const canApproveThisItem = currentUserId && (String(effectiveApproverId) === String(currentUserId) || isPMOrAdmin) && String(reason.submittedBy ?? '') !== String(currentUserId);
+            const canApproveThisItem = currentUserId && (String(effectiveApproverId) === String(currentUserId) || isManager) && String(reason.submittedBy ?? '') !== String(currentUserId);
             return React.createElement("tr", { key: reason.id }, React.createElement("td", null, language === 'fa' ? toPersianDigits(index + 1) : index + 1), React.createElement("td", null, formatDate(reason.date, language)), React.createElement("td", null, reason.description), React.createElement("td", null, (project?.schedule?.find(a => a.id === reason.activityId)?.name ?? project?.kanbanTasks?.find(k => k.id === reason.activityId)?.description) || '-'), React.createElement("td", null, users?.find(u => String(u.id) === String(reason.submittedBy))?.username || '-'), React.createElement("td", null, approverDisplay), !hideApprovalStatus && React.createElement("td", { style: { textAlign: 'center' } }, isDraft && React.createElement("span", { className: "badge", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#e5e7eb', color: '#374151', fontWeight: 500, whiteSpace: 'nowrap' } }, language === 'fa' ? 'پیش‌نویس' : 'Draft'), isPending && React.createElement("span", { className: "badge badge-yellow", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#fef3c7', color: '#d97706', fontWeight: 500, whiteSpace: 'nowrap' } }, language === 'fa' ? 'در انتظار تایید' : 'Pending Approval'), isRejected && React.createElement("span", { className: "badge badge-red", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#fee2e2', color: '#dc2626', fontWeight: 500, whiteSpace: 'nowrap' } }, language === 'fa' ? 'عدم تایید' : 'Rejected'), (!isPending && !isRejected && !isDraft) && React.createElement("span", { className: "badge badge-green", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#dcfce7', color: '#15803d', fontWeight: 500, whiteSpace: 'nowrap' } }, language === 'fa' ? 'تایید شده' : 'Approved')), React.createElement("td", { className: "action-cell" }, React.createElement("button", {
                 onClick: () => setHistoryModalInfo({
                     title: reason.description,
@@ -1116,7 +1124,7 @@ export const ProjectDelayReasonsTab = ({ delayReasons, users, onEdit, onDelete, 
         })
         : React.createElement("tr", null, React.createElement("td", { colSpan: 7 + (hideApprovalStatus ? 0 : 1), style: { textAlign: 'center' } }, language === 'fa' ? 'هیچ علت تاخیری ثبت نشده است' : 'No delay reasons registered.'))))));
 };
-export const ProjectDocumentsTab = ({ documents, users, onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project, onUpdateDocuments, onDownload, onNewVersion }: {
+export const ProjectDocumentsTab = ({ documents, users, onEdit, onDelete, isReadOnly = false, canEdit = true, canDelete = true, isPMOrAdmin = false, isManager = false, onApprove, onReject, onSubmit, currentUserId, requiresWorkflow = true, hideApprovalStatus = false, project, onUpdateDocuments, onDownload, onNewVersion }: {
     documents: ProjectDocument[];
     users?: User[];
     onEdit: (doc: ProjectDocument) => void;
@@ -1126,6 +1134,8 @@ export const ProjectDocumentsTab = ({ documents, users, onEdit, onDelete, isRead
     canEdit?: boolean;
     canDelete?: boolean;
     isPMOrAdmin?: boolean;
+    /** Manager-level (ManageAll, the project's manager or owner): may decide items without being the named approver. */
+    isManager?: boolean;
     onApprove?: (id: string, comment?: string) => void;
     /** Sends a saved draft for approval. */
     onSubmit?: (id: string) => void;
@@ -1194,7 +1204,7 @@ export const ProjectDocumentsTab = ({ documents, users, onEdit, onDelete, isRead
             const effectiveApproverId = isPending ? (doc.currentApproverId ?? project?.projectManagerId) : doc.approvalHistory?.slice().reverse().find(h => h.action !== 'Submitted')?.actorId;
             const approverUser = users?.find(u => String(u.id) === String(effectiveApproverId));
             const approverDisplay = approverUser ? (approverUser.name ? `${approverUser.name} (${approverUser.username})` : approverUser.username) : '-';
-            const canApproveThisItem = currentUserId && (String(effectiveApproverId) === String(currentUserId) || isPMOrAdmin) && String(doc.submittedBy ?? '') !== String(currentUserId);
+            const canApproveThisItem = currentUserId && (String(effectiveApproverId) === String(currentUserId) || isManager) && String(doc.submittedBy ?? '') !== String(currentUserId);
             return React.createElement("tr", { key: doc.id }, React.createElement("td", null, isFa ? toPersianDigits(index + 1) : index + 1), React.createElement("td", { style: { fontWeight: 600 } }, doc.name), React.createElement("td", { style: { maxWidth: '200px' } }, doc.description), React.createElement("td", null, t(docTypeTranslations[doc.type])), React.createElement("td", null, formatDate(doc.date || getISODateString(), language)), React.createElement("td", null, users?.find(u => String(u.id) === String(doc.submittedBy))?.username || '-'), React.createElement("td", null, approverDisplay), !hideApprovalStatus && React.createElement("td", { style: { textAlign: 'center' } }, isDraft && React.createElement("span", { className: "badge", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#e5e7eb', color: '#374151', fontWeight: 500, whiteSpace: 'nowrap' } }, language === 'fa' ? 'پیش‌نویس' : 'Draft'), isPending && React.createElement("span", { className: "badge badge-yellow", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#fef3c7', color: '#d97706', fontWeight: 500, whiteSpace: 'nowrap' } }, isFa ? 'در انتظار تایید' : 'Pending Approval'), isRejected && React.createElement("span", { className: "badge badge-red", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#fee2e2', color: '#dc2626', fontWeight: 500, whiteSpace: 'nowrap' } }, isFa ? 'عدم تایید' : 'Rejected'), (!isPending && !isRejected && !isDraft) && React.createElement("span", { className: "badge badge-green", style: { display: 'inline-block', fontSize: '0.75rem', padding: '4px 10px', borderRadius: '9999px', backgroundColor: '#dcfce7', color: '#15803d', fontWeight: 500, whiteSpace: 'nowrap' } }, isFa ? 'تایید شده' : 'Approved')), React.createElement("td", { className: "action-cell" }, React.createElement("button", {
                 onClick: () => setHistoryModalInfo({
                     title: doc.name,
