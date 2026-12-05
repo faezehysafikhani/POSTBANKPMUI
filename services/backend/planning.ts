@@ -32,6 +32,8 @@ export interface BackendActivity {
   cost: number | null;
   importance: number;
   complexity: number;
+  /** Sibling order (what a saved reorder changes). */
+  position?: number;
 }
 
 export interface BackendDependencyLink {
@@ -89,12 +91,66 @@ export interface BackendWaterfallSettings {
   isDefault: boolean;
 }
 
+/** A saved change set as the schedule tab and the approvers see it. */
+export interface BackendScheduleRevisionSummary {
+  id: string;
+  submittedByUserId: string | null;
+  createdAtUtc: string;
+  status: number; // 0 pending, 1 applied, 2 rejected, 3 failed
+  addedCount: number;
+  changedCount: number;
+  removedCount: number;
+  decisionComment: string | null;
+}
+
 export interface BackendPlan {
   projectId: string;
   settings: BackendWaterfallSettings;
   activities: BackendActivity[];
   dependencies: BackendDependencyLink[];
   schedule: BackendSchedule;
+  /** The single-project plan only: what a save must quote, the lock, and what the browser needs to calculate like the server. */
+  version?: string | null;
+  pending?: BackendScheduleRevisionSummary | null;
+  lastUnapplied?: BackendScheduleRevisionSummary | null;
+  workingDaysFrom?: string | null;
+  workingDays?: string | null;
+  rollUpSummaryWeights?: boolean;
+  projectStartDate?: string | null;
+}
+
+export interface ScheduleActivityChange {
+  id?: string | null;
+  clientId?: string | null;
+  fields?: Record<string, unknown>;
+}
+
+export interface ScheduleDependencyChange {
+  successorId: string;
+  predecessorId: string | null;
+  type: number;
+  lagDays: number;
+}
+
+export interface SaveScheduleChangesBody {
+  projectId: string;
+  baseVersion: string;
+  activities: ScheduleActivityChange[];
+  deletedActivityIds: string[];
+  dependencies: ScheduleDependencyChange[];
+}
+
+export interface SaveScheduleChangesResponse {
+  outcome: number | string; // Unchanged, Saved, SubmittedForApproval
+  revisionId: string | null;
+  newIds: Record<string, string>;
+  plan: BackendPlan;
+}
+
+export interface BackendScheduleRevision extends BackendScheduleRevisionSummary {
+  projectId: string;
+  baseVersion: string;
+  changes: { activities: ScheduleActivityChange[]; deletedActivityIds: string[]; dependencies: ScheduleDependencyChange[] };
 }
 
 export interface BackendBaseline {
@@ -225,6 +281,8 @@ export interface AgileTaskBody {
 export const waterfall = {
   plans: (projectIds: string[]) => api.post<BackendPlan[]>(`${wf}/schedule/plans`, { projectIds }),
   plan: (projectId: string) => api.get<BackendPlan>(`${wf}/schedule/plan${query({ projectId })}`),
+  saveScheduleChanges: (body: SaveScheduleChangesBody) => api.post<SaveScheduleChangesResponse>(`${wf}/schedule/changes`, body),
+  scheduleRevision: (id: string) => api.get<BackendScheduleRevision>(`${wf}/schedule/revisions/${id}`),
   createActivity: (tenantId: string, projectId: string, body: ActivityBody) =>
     api.post<BackendActivity>(`${wf}/activities/`, { tenantId, projectId, ...body }),
   updateActivity: (id: string, body: ActivityBody) => api.put<BackendActivity>(`${wf}/activities/${id}`, body),

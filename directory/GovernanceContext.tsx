@@ -19,12 +19,12 @@ import { BackendInstanceStatus } from '../services/backend/registers';
 
 /** The approval chains the editor shows: one per kind of thing approved (the backend's "groups"). */
 export const WORKFLOW_ENTITIES: WorkflowEntityType[] = [
-  'charter', 'activity_progress', 'risks', 'stakeholders', 'status_updates', 'delay_reasons', 'documents', 'contracts', 'invoices'
+  'charter', 'schedule', 'activity_progress', 'risks', 'stakeholders', 'status_updates', 'delay_reasons', 'documents', 'contracts', 'invoices'
 ];
 
 /** The project screens call a kind of thing by its tabs (the schedule and the actions tab are both about activity progress). */
 export const TABS_OF_ENTITY: Record<WorkflowEntityType, string[]> = {
-  charter: ['charter'], activity_progress: ['schedule', 'actions'], risks: ['risks'], stakeholders: ['stakeholders'], status_updates: ['status'],
+  charter: ['charter'], schedule: ['schedule'], activity_progress: ['schedule', 'actions'], risks: ['risks'], stakeholders: ['stakeholders'], status_updates: ['status'],
   delay_reasons: ['delays'], documents: ['docs'], contracts: ['contracts'], invoices: ['invoices']
 };
 

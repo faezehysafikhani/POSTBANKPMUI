@@ -84,6 +84,15 @@ export const DynamicWorkflowSettingsEditor: React.FC<DynamicWorkflowSettingsEdit
       descEn: 'Approval workflow stages for project charter creation or modification'
     },
     {
+      id: 'schedule',
+      tabKey: 'schedule',
+      titleFa: 'تغییرات زمان‌بندی پروژه',
+      titleEn: 'Project Schedule Changes',
+      icon: 'event_note',
+      descFa: 'مراحل تأیید تغییرات ساختار زمان‌بندی (افزودن، حذف و ویرایش فعالیت‌ها و وابستگی‌ها). همه‌ی تغییرات یک ذخیره، یک‌جا تأیید می‌شود؛ بدون مرحله، تغییرات بلافاصله اعمال می‌شود.',
+      descEn: 'Approval stages for changes to the schedule structure. One save is approved as a whole; with no stages, changes apply at once.'
+    },
+    {
       id: 'activity_progress',
       tabKey: 'schedule',
       titleFa: 'پیشرفت فعالیت‌ها / زمانبندی',

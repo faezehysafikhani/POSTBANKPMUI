@@ -184,7 +184,20 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const teamDirtyRef = useRef(false);
     teamDirtyRef.current = teamDirty;
     const appliedId = useRef<string | undefined>(existingProject?.id);
-    const scheduleSaveRef = useRef<(() => Promise<void> | void) | null>(null);
+    const scheduleSaveRef = useRef<(() => Promise<boolean> | boolean) | null>(null);
+    // The schedule tab keeps its edits in a working copy until its save is pressed: the page only needs to know whether there are any.
+    const [scheduleDirty, setScheduleDirty] = useState(false);
+    const [savingSchedule, setSavingSchedule] = useState(false);
+    const scheduleDirtyRef = useRef(false);
+    scheduleDirtyRef.current = scheduleDirty;
+    useEffect(() => {
+        if (!scheduleDirty)
+            return;
+        // Closing or refreshing the browser tab with unsaved schedule edits asks first.
+        const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [scheduleDirty]);
     const settingsSaveRef = useRef<(() => Promise<void> | void) | null>(null);
 
     /** The project exists on the backend now (created, or created but not sent): the page keeps working on that one and holds its real id. */
@@ -290,6 +303,16 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                 // Continue without saving: the charter goes back to what was last saved (the other tabs are not touched).
                 setProjectData(prev => ({ ...prev, ...baseline.current!.charter }));
             }
+        }
+        if (activeTab === 'schedule' && scheduleDirtyRef.current) {
+            const choice = await appChoice('تغییرات ذخیره‌نشده',
+                'تغییرات زمان‌بندی پروژه هنوز ذخیره نشده است. با «ذخیره و ادامه» همه‌ی تغییرات یک‌جا ذخیره می‌شود (و اگر برای پروژه گردش کار زمان‌بندی تعریف شده باشد، برای تأیید ارسال می‌شود). با «ادامه بدون ذخیره» این تغییرات کنار گذاشته می‌شوند.',
+                ['ذخیره و ادامه', 'ادامه بدون ذخیره']);
+            if (choice === null)
+                return; // closed without choosing: stay, keep the edits, send nothing
+            if (choice === 0 && !(await scheduleSaveRef.current?.()))
+                return; // refused or failed: stay on the schedule with the edits
+            // Continue without saving: the tab closes and its working copy is dropped.
         }
         setActiveTab(target);
     };
@@ -771,7 +794,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                             calendars: calendars,
                             isReadOnly: !mayIn('WaterfallActivities.Edit'),
                             currentUser: currentUser,
-                            saveRef: scheduleSaveRef
+                            saveRef: scheduleSaveRef,
+                            onDirtyChange: setScheduleDirty,
+                            onSavingChange: setSavingSchedule
                         }));
                     }
                 }
@@ -943,8 +968,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             });
         }
         else if (activeTab === 'schedule' && hasId && projectData.type === 'waterfall' && mayIn('WaterfallActivities.Edit')) {
-            // The schedule saves its cells as they are typed; the button sends the ones still waiting (nothing else is saved).
-            own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void scheduleSaveRef.current?.() });
+            // Nothing is sent while the schedule is edited: this button sends every change as one unit (the backend applies it or starts the
+            // schedule's approval, by the project's own workflow settings).
+            own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void scheduleSaveRef.current?.(), busy: savingSchedule });
         }
         else if (activeTab === 'settings' && hasId && projectData.type === 'waterfall' && mayIn('Projects.Edit')) {
             own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void settingsSaveRef.current?.() });

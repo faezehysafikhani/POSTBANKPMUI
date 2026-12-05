@@ -1,6 +1,7 @@
 import { persianText } from '../tmpb/utils/errorMessages';
 import type { KanbanStatus, KanbanTask, ProgressUpdate, Project, ProjectActivity, ScheduleSnapshot } from '../types';
 import { agile, BackendBaselineKind, progressOverview, waterfall } from '../services/backend/planning';
+import type { BackendPlan, BackendScheduleRevision, SaveScheduleChangesBody, SaveScheduleChangesResponse } from '../services/backend/planning';
 import { approvals } from '../services/backend/registers';
 import {
   backendTaskStatusOf, dependencyCode, toActivityBody, toTaskBody, toUiPlan, toUiProgressFigures, toUiSnapshot, toUiSnapshotActivities,
@@ -72,6 +73,34 @@ export function createPlanningOps(deps: PlanningDeps) {
   const project = (id: string) => deps.getProject(id) ?? ({ type: 'waterfall' } as Project);
 
   const ops = {
+    // ---------------------------------------------------------------------------- waterfall: the schedule tab's working copy
+    /** The plan as the schedule tab edits it: with the version a save must quote, the lock, and the project's work calendar. Changes nothing. */
+    loadSchedulePlan: async (projectId: string): Promise<{ ok: boolean; plan?: BackendPlan; message?: string; code?: string }> => {
+      const loaded = await waterfall.plan(projectId);
+      return loaded.ok && loaded.value ? { ok: true, plan: loaded.value } : { ok: false, message: persianText(loaded.error?.message), code: loaded.error?.code };
+    },
+
+    /** Everything the user changed in the schedule, as ONE request. The backend decides whether it applies at once or goes to approval. */
+    saveScheduleChanges: async (projectId: string, body: SaveScheduleChangesBody): Promise<ProjectOutcome & { response?: SaveScheduleChangesResponse }> => {
+      const saved = await waterfall.saveScheduleChanges(body);
+      if (!saved.ok || !saved.value) return fail(saved.error?.message, saved.error?.code);
+      await refreshPlan(projectId);
+      return { ok: true, response: saved.value };
+    },
+
+    /** A proposed change set (for the approvers' diff and for restoring a refused one). */
+    loadScheduleRevision: async (revisionId: string): Promise<{ ok: boolean; revision?: BackendScheduleRevision; message?: string }> => {
+      const loaded = await waterfall.scheduleRevision(revisionId);
+      return loaded.ok && loaded.value ? { ok: true, revision: loaded.value } : { ok: false, message: persianText(loaded.error?.message) };
+    },
+
+    /** The approvers' decision on a proposed schedule change: the whole change set is approved (and then applied) or refused as one unit. */
+    decideScheduleChange: async (projectId: string, instanceId: string, approve: boolean, comment?: string): Promise<ProjectOutcome> => {
+      const decided = approve ? await approvals.approve(instanceId, comment ?? null) : await approvals.reject(instanceId, comment ?? null);
+      await refreshPlan(projectId);
+      return decided.ok ? { ok: true } : fail(decided.error?.message, decided.error?.code);
+    },
+
     // ---------------------------------------------------------------------------- waterfall: activities
     /** Adds an activity (under `parentId`, or at the top). The backend places it after the others and calculates the rest. */
     addActivity: async (projectId: string, parentId: string | null, name: string): Promise<ProjectOutcome & { activityId?: string }> => {

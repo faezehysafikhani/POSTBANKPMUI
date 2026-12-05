@@ -566,6 +566,7 @@ export interface ProgressUpdate {
 
 export type WorkflowEntityType = 
   | 'charter'
+  | 'schedule'
   | 'activity_progress'
   | 'risks'
   | 'stakeholders'
