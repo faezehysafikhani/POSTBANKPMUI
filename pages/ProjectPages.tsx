@@ -909,7 +909,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                 adds.push(add('add-risk', addTitle('addNewRisk', '', ''), () => { setEditingRisk(null); setIsRiskModalOpen(true); }));
             if (activeTab === 'stakeholders' && allowedIn('Stakeholders.Create'))
                 adds.push(add('add-stakeholder', addTitle(null, 'افزودن ذینفع جدید', 'Add New Stakeholder'), () => { setEditingStakeholder(null); setIsStakeholderModalOpen(true); }));
-            if (activeTab === 'contracts' && mayIn('Contracts.Create'))
+            if (activeTab === 'contracts' && mayIn('Contracts.Create') && isProjectManagerLevel)
                 adds.push(add('add-contract', addTitle(null, 'ثبت قرارداد جدید', 'New Contract'), () => { setEditingContract(null); setIsContractModalOpen(true); }));
             if (activeTab === 'invoices' && mayIn('Contracts.ManageInvoices'))
                 adds.push(add('add-invoice', addTitle(null, 'ثبت صورتحساب جدید', 'New Invoice'), () => { setEditingInvoice(null); setIsInvoiceModalOpen(true); }));
