@@ -35,3 +35,5 @@ import './styles/responsive.css';
 import './styles/ui-fixes.css';
 import './styles/dashboard-fit.css';
 import './styles/sidebar-compact.css';
+import './styles/sidebar-badge.css';
+import './styles/approval-center.css';

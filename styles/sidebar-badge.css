@@ -1,0 +1,15 @@
+/*
+ * Menu count badge. Root cause of the "white number on a white badge": the themes paint every <span> inside an active menu item with the
+ * item's text colour (pb-themes.css: `.sidebar-subitem.active ... span { color: var(--pb-active-text) !important }`), and the badge is
+ * a span - so its number took the white of the active item while its own background is white. The badge keeps its own colours here:
+ * inactive = white number on the alert colour, active/hover = a light badge with a dark, theme-aware number. (Those theme rules are
+ * !important, so the exception has to be too; it is limited to the badge.)
+ */
+html .app-container .app-sidebar .sidebar-badge.sidebar-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; box-sizing: border-box; line-height: 1.2; font-variant-numeric: tabular-nums; flex-shrink: 0;
+  background: var(--danger-color); color: #fff !important;
+}
+html .app-container .app-sidebar :is(.sidebar-item, .sidebar-subitem, .sidebar-nested-item, .sidebar-nested-subitem, .sidebar-group-header):is(.active, .active-parent, :hover) .sidebar-badge.sidebar-badge {
+  background: #fff; color: var(--pb-heading, var(--text-color, #1f2937)) !important;
+}

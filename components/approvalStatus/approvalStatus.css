@@ -1,4 +1,4 @@
-.aps-modal { max-width: 960px; width: 96vw; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; font-family: inherit; }
+.modal-content.aps-modal { width: 75vw; max-width: 1440px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; font-family: inherit; }
 .aps-body { overflow-y: auto; overflow-x: hidden; min-height: 0; }
 .aps-sub { margin: .2rem 0 0; font-size: .85rem; color: var(--inactive-color); }
 .aps-body h4 { margin: 1.1rem 0 .5rem; color: var(--text-color); }
@@ -32,3 +32,4 @@
 .aps-event-note { margin-top: .2rem; font-size: .85rem; }
 .aps-empty, .aps-error { padding: 1rem; text-align: center; color: var(--inactive-color); }
 .aps-error { color: var(--danger-color); }
+@media (max-width: 1000px) { .modal-content.aps-modal { width: 94vw; } }

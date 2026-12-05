@@ -1,0 +1,72 @@
+/* Approval centre. Colours come from the theme tokens (--pb-* of the chosen theme, --primary-color as the fallback) - no colour is fixed here
+   except the meaning colours (green = approve, red = reject). */
+.ac-header { align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.ac-title { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+.ac-title h2 { margin: 0; font-size: 1.45rem; font-weight: 800; line-height: 1.25; }
+.ac-title p { margin: .1rem 0 0; font-size: .82rem; color: var(--pb-muted, var(--inactive-color)); }
+.ac-title-icon { font-size: 28px; color: var(--pb-accent, var(--primary-color)); background: color-mix(in srgb, var(--pb-accent, var(--primary-color)) 12%, transparent); border-radius: 12px; padding: 8px; }
+
+.ac-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.ac-toolbar > .filter-toggle-btn, .ac-toolbar > .grouping-toggle-btn, .ac-toolbar > .action-icon {
+  width: 38px; height: 38px; padding: 0; display: inline-grid; place-items: center; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--pb-line, var(--border-color)); background: var(--card-bg-color, #fff); color: var(--pb-accent, var(--primary-color));
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+.ac-toolbar > :is(.filter-toggle-btn, .grouping-toggle-btn, .action-icon):hover { background: color-mix(in srgb, var(--pb-accent, var(--primary-color)) 10%, var(--card-bg-color, #fff)); border-color: var(--pb-accent, var(--primary-color)); }
+.ac-toolbar > :is(.filter-toggle-btn, .grouping-toggle-btn).active { background: var(--pb-accent, var(--primary-color)); color: var(--pb-on-accent, #fff); border-color: var(--pb-accent, var(--primary-color)); }
+.ac-toolbar > :is(button):focus-visible { outline: 2px solid var(--pb-focus, var(--primary-color)); outline-offset: 2px; }
+.ac-toolbar > :is(button):disabled { opacity: .5; cursor: not-allowed; }
+
+.ac-group { margin-bottom: 1.1rem; border: 1px solid var(--pb-line, var(--border-color)); border-radius: 14px; overflow: hidden; background: var(--card-bg-color, #fff); box-shadow: 0 2px 10px rgba(15, 23, 42, .06); }
+.ac-group-header { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .6rem 1rem; cursor: pointer; border-radius: 0;
+  background: var(--pb-active-bg, linear-gradient(135deg, var(--primary-color), var(--primary-color-dark))); color: var(--pb-active-text, #fff); }
+.ac-group-header:focus-visible { outline: 2px solid var(--pb-focus, #fff); outline-offset: -4px; }
+.ac-group-title { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.ac-group-name { font-weight: 700; font-size: 1rem; overflow-wrap: anywhere; }
+.ac-count { background: rgba(255, 255, 255, .25); color: inherit; padding: .1rem .7rem; border-radius: 999px; font-size: .82rem; white-space: nowrap; }
+.ac-group-body { padding: .75rem; display: grid; gap: .75rem; }
+.ac-subgroup { border: 1px solid var(--pb-line, var(--border-color)); border-radius: 10px; overflow: hidden; }
+.ac-subgroup-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .45rem .85rem; cursor: pointer; background: color-mix(in srgb, var(--pb-accent, var(--primary-color)) 7%, var(--card-bg-color, #fff)); }
+.ac-subgroup-header.open { border-bottom: 1px solid var(--pb-line, var(--border-color)); }
+.ac-subgroup-header h4 { margin: 0; font-size: .93rem; font-weight: 700; }
+.ac-subcount { font-size: .78rem; color: var(--pb-muted, var(--inactive-color)); white-space: nowrap; }
+
+.ac-subgroup .table-responsive { overflow-x: auto; }
+.ac-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .86rem; }
+.ac-table thead th { background: color-mix(in srgb, var(--pb-accent, var(--primary-color)) 6%, #fff); color: var(--pb-heading, var(--text-color)); font-weight: 700; font-size: .8rem; text-align: start; padding: .55rem .7rem; border-bottom: 1px solid var(--pb-line, var(--border-color)); }
+.ac-table tbody td { padding: .6rem .7rem; vertical-align: middle; border-bottom: 1px solid color-mix(in srgb, var(--pb-line, var(--border-color)) 60%, transparent); overflow-wrap: anywhere; }
+.ac-table tbody tr:last-child td { border-bottom: 0; }
+.ac-table tbody tr:hover { background: color-mix(in srgb, var(--pb-accent, var(--primary-color)) 5%, transparent); }
+.ac-table :is(th, td):nth-child(1) { width: 14%; }
+.ac-table :is(th, td):nth-child(2) { width: 12%; }
+.ac-table :is(th, td):nth-child(3) { width: 11%; }
+.ac-table :is(th, td):nth-child(4) { width: 12%; }
+.ac-table :is(th, td):nth-child(6) { width: 34%; }
+.ac-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ac-desc { white-space: pre-wrap; }
+.ac-type { font-size: .78rem; padding: .15rem .5rem; }
+.ac-table .action-cell { display: table-cell; white-space: normal; text-align: start; }
+.ac-table .action-cell > * { margin-inline-end: .35rem; margin-block: .15rem; vertical-align: middle; }
+
+/* One size and shape for every action; only the meaning colour differs. */
+.ac-table .action-cell :is(.approve-btn, .reject-btn, .ac-status-btn) { display: inline-flex; align-items: center; gap: .3rem; height: 32px; padding: 0 .7rem; border-radius: 8px; font-size: .8rem; font-weight: 600; cursor: pointer; box-shadow: none; }
+.ac-table .action-cell .approve-btn { background: #e8f6ee; color: #14532d; border: 1px solid #b7e2c8; }
+.ac-table .action-cell .approve-btn:hover { background: #d3efdf; }
+.ac-table .action-cell .approve-btn::before { content: 'check'; font-family: 'Material Symbols Outlined'; font-size: 17px; }
+.ac-table .action-cell .reject-btn { background: #fdecec; color: #7f1d1d; border: 1px solid #f3bcbc; }
+.ac-table .action-cell .reject-btn:hover { background: #fadada; }
+.ac-table .action-cell .reject-btn::before { content: 'close'; font-family: 'Material Symbols Outlined'; font-size: 17px; }
+.ac-table .action-cell .ac-status-btn { background: transparent; color: var(--pb-accent, var(--primary-color)); border: 1px solid var(--pb-accent, var(--primary-color)); }
+.ac-table .action-cell .ac-status-btn:hover { background: color-mix(in srgb, var(--pb-accent, var(--primary-color)) 10%, transparent); }
+.ac-table .action-cell .ac-status-btn .material-symbols-outlined { font-size: 17px; }
+.ac-table .action-cell .action-icon { width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: 8px; border: 1px solid var(--pb-line, var(--border-color)); background: transparent; color: var(--pb-accent, var(--primary-color)); }
+.ac-table .action-cell :is(button):focus-visible { outline: 2px solid var(--pb-focus, var(--primary-color)); outline-offset: 2px; }
+.ac-table .action-cell :is(button):disabled { opacity: .55; cursor: not-allowed; }
+
+.ac-empty { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 3rem 1rem; border: 1px dashed var(--pb-line, var(--border-color)); border-radius: 14px; color: var(--pb-muted, var(--inactive-color)); }
+.ac-empty .material-symbols-outlined { font-size: 40px; color: var(--pb-accent, var(--primary-color)); }
+
+@media (max-width: 1100px) {
+  .ac-table { table-layout: auto; min-width: 760px; }
+  .ac-table :is(th, td):nth-child(n) { width: auto; }
+}

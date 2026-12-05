@@ -5,7 +5,8 @@ import { User, Project, ProjectActivity, KanbanTask, ProgressUpdate, EnrichedTas
 import { useGovernance } from '../directory/GovernanceContext';
 import { ScheduleChangeReviewModal } from '../components/ScheduleChangeReviewModal';
 import { TaskSubmissionModal, ActivityHistoryModal, KanbanStatusUpdateModal, KanbanHistoryModal, ProjectHistoryModal, ActionStatusUpdateModal, ActionHistoryModal, ApprovalHistoryModal, DelegationModal, MyDelegationsModal, ApprovalCommentModal, TabItemHistoryModal } from '../components/Modals';
-import { formatDate, toPersianDigits, getISODateString, getISODateTimeString } from '../utils';
+import { formatDate, formatDateTime, toPersianDigits, getISODateString, getISODateTimeString } from '../utils';
+import { ApprovalStatusButton } from '../components/approvalStatus/ApprovalStatusButton';
 import { useProjects } from '../directory/ProjectsContext';
 import type { RegisterKind } from '../services/backend/registers';
 import { ProgressBar } from '../components/Indicators';
@@ -711,17 +712,17 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     }, React.createElement("option", { value: "project" }, language === 'fa' ? 'نام پروژه' : 'Project Name'), React.createElement("option", { value: "type" }, language === 'fa' ? 'نوع (آبشاری، چابک، اقدام)' : 'Type (Waterfall, Agile, Action)'), React.createElement("option", { value: "status" }, language === 'fa' ? 'وضعیت' : 'Status'), React.createElement("option", { value: "priority" }, language === 'fa' ? 'اولویت' : 'Priority'), React.createElement("option", { value: "none" }, language === 'fa' ? 'بدون گروه‌بندی' : 'No Grouping')))), filteredTasks.length === 0 ? (React.createElement("div", { className: "placeholder-content" }, t('noTasksAssigned'))) : (React.createElement("div", { className: "task-center-container" }, groupedData.map(l1Group => {
         const l1Key = `l1-${l1Group.key}`;
         const isL1Open = isGroupOpen(l1Key);
-        return React.createElement("div", { key: l1Key, className: "project-group", style: { marginBottom: '1.5rem' } }, React.createElement("h3", {
-            className: "project-group-header",
+        return React.createElement("div", { key: l1Key, className: "project-group ac-group" }, React.createElement("h3", {
+            className: "project-group-header ac-group-header",
             onClick: () => toggleGroup(l1Key),
-            style: { cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.75rem 1rem', backgroundColor: 'var(--primary-color)', color: '#ffffff', borderRadius: '8px' }
-        } as React.HTMLAttributes<HTMLHeadingElement>, React.createElement("div", { style: { display: 'flex', alignItems: 'center', gap: '0.5rem' } }, React.createElement("span", { className: "material-symbols-outlined" }, isL1Open ? 'expand_less' : 'expand_more'), React.createElement("span", { style: { fontWeight: 600, fontSize: '1.05rem' } }, l1Group.label)), React.createElement("span", { className: "pb-count", style: { backgroundColor: 'rgba(255,255,255,0.25)', padding: '0.15rem 0.6rem', borderRadius: '12px', fontSize: '0.85rem' } }, language === 'fa' ? `${toPersianDigits(l1Group.totalCount)} مورد` : `${l1Group.totalCount} items`)), isL1Open && React.createElement("div", { style: { padding: '0.75rem 0' } }, l1Group.subgroups.map(subgroup => {
+            "aria-expanded": isL1Open
+        } as React.HTMLAttributes<HTMLHeadingElement>, React.createElement("div", { className: "ac-group-title" }, React.createElement("span", { className: "material-symbols-outlined" }, isL1Open ? 'expand_less' : 'expand_more'), React.createElement("span", { className: "ac-group-name" }, l1Group.label)), React.createElement("span", { className: "pb-count ac-count" }, language === 'fa' ? `${toPersianDigits(l1Group.totalCount)} مورد` : `${l1Group.totalCount} items`)), isL1Open && React.createElement("div", { className: "ac-group-body" }, l1Group.subgroups.map(subgroup => {
             const l2Key = `${l1Key}-l2-${subgroup.key}`;
             const isL2Open = isGroupOpen(l2Key);
-            return React.createElement("div", { key: l2Key, className: "project-sub-group", style: { marginBottom: '1rem', border: '1px solid var(--border-color)', borderRadius: '6px', overflow: 'hidden' } }, groupByLevel2 !== 'none' && React.createElement("div", {
+            return React.createElement("div", { key: l2Key, className: "project-sub-group ac-subgroup" }, groupByLevel2 !== 'none' && React.createElement("div", {
                 onClick: () => toggleGroup(l2Key),
-                style: { cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0.85rem', backgroundColor: 'var(--secondary-color)', borderBottom: isL2Open ? '1px solid var(--border-color)' : 'none' }
-            }, React.createElement("div", { style: { display: 'flex', alignItems: 'center', gap: '0.4rem' } }, React.createElement("span", { className: "material-symbols-outlined", style: { fontSize: '1.1rem' } }, isL2Open ? 'expand_less' : 'expand_more'), React.createElement("h4", { style: { margin: 0, fontSize: '0.95rem', fontWeight: 600 } }, subgroup.label)), React.createElement("span", { className: "pb-count", style: { fontSize: '0.8rem', color: 'var(--text-muted)' } }, language === 'fa' ? `${toPersianDigits(subgroup.count)} مورد` : `${subgroup.count} items`)), (groupByLevel2 === 'none' || isL2Open) && renderSubgroupTable(subgroup.items));
+                className: `ac-subgroup-header${isL2Open ? ' open' : ''}`
+            }, React.createElement("div", { className: "ac-group-title" }, React.createElement("span", { className: "material-symbols-outlined" }, isL2Open ? 'expand_less' : 'expand_more'), React.createElement("h4", null, subgroup.label)), React.createElement("span", { className: "pb-count ac-subcount" }, language === 'fa' ? `${toPersianDigits(subgroup.count)} مورد` : `${subgroup.count} items`)), (groupByLevel2 === 'none' || isL2Open) && renderSubgroupTable(subgroup.items));
         })));
     })))));
 };
@@ -1102,6 +1103,10 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         projectId?: string;
         description: string;
         submitterName: string;
+        /** When the approval of this item was submitted (the workflow instance's start - a resubmission starts a new one). */
+        submittedAt?: string | null;
+        /** The workflow subject whose status the «وضعیت تأیید» button shows; only items that really have a running approval. */
+        statusSubject?: { type: string; id: string } | null;
         rawItem: any;
     };
     const allApprovalItems = useMemo(() => {
@@ -1203,8 +1208,18 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
                 rawItem: tabItem
             });
         });
+        // The submission date and the workflow subject come from the inbox the page already holds (no request per row).
+        const SUBJECT_TYPES: Record<string, string[]> = { project: ['Project'], schedule: ['ProjectSchedule'], risks: ['Risk', 'RiskResponse'], stakeholders: ['Stakeholder'], status: ['ProgressUpdate'], delays: ['DelayReason'], docs: ['ProjectDocument'] };
+        const instanceByKey = new Map<string, (typeof governance.inbox)[number]>(governance.inbox.map(i => [`${i.subjectType}:${i.subjectId}`.toLowerCase(), i]));
+        list.forEach(item => {
+            const subjectId = item.approvalType === 'schedule' ? item.rawItem.revisionId : item.approvalType === 'project' ? item.rawItem.id : item.rawItem?.itemId;
+            const types = SUBJECT_TYPES[item.approvalType];
+            const found = types && subjectId ? types.map(type => ({ type, instance: instanceByKey.get(`${type}:${subjectId}`.toLowerCase()) })).find(x => x.instance) : undefined;
+            item.submittedAt = found?.instance?.createdAtUtc ?? item.rawItem?.submissionDate ?? null;
+            item.statusSubject = found && item.projectId ? { type: found.type, id: String(subjectId) } : null;
+        });
         return list;
-    }, [pendingProjectApprovals, scheduleInbox, scheduleProposals, users, pendingCharterApprovals, pendingActivityApprovals, pendingKanbanApprovals, pendingActionStatusApprovals, pendingTabItems, projects, language]);
+    }, [governance.inbox, pendingProjectApprovals, scheduleInbox, scheduleProposals, users, pendingCharterApprovals, pendingActivityApprovals, pendingKanbanApprovals, pendingActionStatusApprovals, pendingTabItems, projects, language]);
     const availableProjects = useMemo(() => {
         const set = new Set<string>();
         allApprovalItems.forEach(item => {
@@ -1388,8 +1403,8 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         setOpenGroups(nextState);
     };
     const renderApprovalSubgroupTable = (items: ApprovalCenterItem[]) => {
-        return React.createElement("div", { className: "table-responsive" }, React.createElement("table", { className: "users-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, t('projectNameColumn')), React.createElement("th", null, language === 'fa' ? 'بخش / نوع' : 'Type / Tab'), React.createElement("th", null, t('submitter')), React.createElement("th", null, language === 'fa' ? 'شرح / عنوان' : 'Description / Title'), React.createElement("th", null, t('actions')))), React.createElement("tbody", null, items.map(item => {
-            return React.createElement("tr", { key: item.id }, React.createElement("td", null, item.projectName), React.createElement("td", null, React.createElement("span", { className: "badge badge-info", style: { fontSize: '0.8rem', padding: '0.2rem 0.5rem' } }, item.typeLabel)), React.createElement("td", null, item.submitterName), React.createElement("td", { style: { whiteSpace: 'pre-wrap' } }, item.description), React.createElement("td", { className: "action-cell" }, item.approvalType === 'project' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => handleViewProject(item.rawItem), className: "action-icon view", title: t('viewProject') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "visibility")), React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'project', id: item.rawItem.id, project: item.rawItem }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")),
+        return React.createElement("div", { className: "table-responsive" }, React.createElement("table", { className: "users-table ac-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, t('projectNameColumn')), React.createElement("th", null, language === 'fa' ? 'بخش / نوع' : 'Type / Tab'), React.createElement("th", null, t('submitter')), React.createElement("th", null, language === 'fa' ? 'تاریخ ارسال' : 'Submitted'), React.createElement("th", null, language === 'fa' ? 'شرح / عنوان' : 'Description / Title'), React.createElement("th", null, t('actions')))), React.createElement("tbody", null, items.map(item => {
+            return React.createElement("tr", { key: item.id }, React.createElement("td", null, item.projectName), React.createElement("td", null, React.createElement("span", { className: "badge badge-info ac-type" }, item.typeLabel)), React.createElement("td", null, item.submitterName), React.createElement("td", { className: "ac-date" }, item.submittedAt ? React.createElement("bdi", { dir: "ltr" }, formatDateTime(item.submittedAt, language)) : '—'), React.createElement("td", { className: "ac-desc" }, item.description), React.createElement("td", { className: "action-cell" }, item.statusSubject && item.projectId && React.createElement(ApprovalStatusButton, { context: { projectId: item.projectId, subjectType: item.statusSubject.type, subjectId: item.statusSubject.id, subjectTitle: item.description }, className: "ac-status-btn" }), item.approvalType === 'project' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => handleViewProject(item.rawItem), className: "action-icon view", title: t('viewProject') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "visibility")), React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'project', id: item.rawItem.id, project: item.rawItem }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")),
             // The charter's approval: decided by the step's approver (the backend checks who may, and refuses the submitter).
             (governance.waitingForMe(item.rawItem.id) || currentUser.role === 'Admin') && React.createElement(Fragment, null,
                 React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'project', id: item.rawItem.id, status: 'Approved' }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')),
@@ -1510,7 +1525,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         onClose: () => setIsApprovalHistoryModalOpen(false)
     })), null,
     // PAGE HEADER WITH TOOLBAR
-    React.createElement("div", { className: "page-header" }, React.createElement("h2", null, t('approvalCenter')), React.createElement("div", { className: "page-header-actions" }, React.createElement("button", {
+    React.createElement("div", { className: "page-header ac-header" }, React.createElement("div", { className: "ac-title" }, React.createElement("span", { className: "material-symbols-outlined ac-title-icon", "aria-hidden": "true" }, "fact_check"), React.createElement("div", null, React.createElement("h2", null, t('approvalCenter')), React.createElement("p", null, language === 'fa' ? 'مدیریت و رسیدگی به درخواست‌های نیازمند تأیید' : 'Manage and handle requests awaiting approval'))), React.createElement("div", { className: "page-header-actions ac-toolbar" }, React.createElement("button", {
         type: "button",
         className: `filter-toggle-btn ${isFilterOpen ? 'active' : ''}`,
         title: language === 'fa' ? 'فیلترها' : 'Filters',
@@ -1554,7 +1569,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         id: "apprGroupByLevel2",
         value: groupByLevel2,
         onChange: e => setGroupByLevel2(e.target.value)
-    }, React.createElement("option", { value: "tab" }, language === 'fa' ? 'نوع / بخش' : 'Type / Tab Section'), React.createElement("option", { value: "project" }, language === 'fa' ? 'نام پروژه' : 'Project Name'), React.createElement("option", { value: "submitter" }, language === 'fa' ? 'ارسال‌کننده' : 'Submitter'), React.createElement("option", { value: "none" }, language === 'fa' ? 'بدون گروه‌بندی' : 'No Grouping')))), filteredApprovalItems.length === 0 ? (React.createElement("div", { className: "placeholder-content" }, t('noApprovals'))) : (React.createElement("div", { className: "approval-center-container" }, groupedApprovalData.map(l1Group => {
+    }, React.createElement("option", { value: "tab" }, language === 'fa' ? 'نوع / بخش' : 'Type / Tab Section'), React.createElement("option", { value: "project" }, language === 'fa' ? 'نام پروژه' : 'Project Name'), React.createElement("option", { value: "submitter" }, language === 'fa' ? 'ارسال‌کننده' : 'Submitter'), React.createElement("option", { value: "none" }, language === 'fa' ? 'بدون گروه‌بندی' : 'No Grouping')))), filteredApprovalItems.length === 0 ? (React.createElement("div", { className: "placeholder-content ac-empty" }, React.createElement("span", { className: "material-symbols-outlined", "aria-hidden": "true" }, "task_alt"), language === 'fa' ? 'در حال حاضر درخواست نیازمند تأییدی وجود ندارد.' : t('noApprovals'))) : (React.createElement("div", { className: "approval-center-container" }, groupedApprovalData.map(l1Group => {
         const l1Key = `l1-${l1Group.key}`;
         const isL1Open = isGroupOpen(l1Key);
         return React.createElement("div", { key: l1Key, className: "project-group", style: { marginBottom: '1.5rem' } }, React.createElement("h3", {
