@@ -1,4 +1,4 @@
-import { api } from '../api';
+import { api, type ApiResult } from '../api';
 
 /**
  * Project roles: what the owner, the manager and a team member may do inside a project. The organisation has a default
@@ -57,7 +57,14 @@ export const projectAccessApi = {
   resetRole: (projectId: string, roleKey: string) => api.delete<BackendProjectRoleAccess>(`${base}/projects/${projectId}/roles/${roleKey}/overrides`),
   resetProject: (projectId: string) => api.delete<void>(`${base}/projects/${projectId}/overrides`),
   /** What the signed-in user may do in the project (the project-scoped permissions they hold there). */
-  mine: (projectId: string) => api.get<string[]>(`${base}/projects/${projectId}/me`)
+  mine: async (projectId: string): Promise<ApiResult<string[]>> => {
+    // Ask once (cached) whether project roles exist at all, instead of probing a per-project route and reading its 404 as "off".
+    const feature = await api.get<{ enabled: boolean }>(`${base}/feature`);
+    if (feature.ok && feature.value && !feature.value.enabled) {
+      return { ok: false, error: { status: 404, code: 'project_access.disabled', message: 'Project roles are switched off.' } };
+    }
+    return api.get<string[]>(`${base}/projects/${projectId}/me`);
+  }
 };
 
 /** The backend answers 404 for these routes while project roles are switched off (Features:ProjectAccess:Enabled). */

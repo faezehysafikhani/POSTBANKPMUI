@@ -164,7 +164,7 @@ const AppContent = () => {
             // It waits for the organisation chart, which names the project's unit.
             const projectId = pageContext?.projectId ?? pageContext?.project?.id;
             if (projectId && directory.ready) void projectsState.ensureProject(String(projectId));
-            governance.ensureSettings();
+            governance.ensureProjectSettings(projectId ? String(projectId) : '');
             return;
         }
         if (!PAGES_WITH_OWN_DATA.has(page)) {

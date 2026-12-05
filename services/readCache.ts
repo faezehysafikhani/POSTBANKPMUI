@@ -28,6 +28,10 @@ const POLICIES: { test: RegExp; ttl: number }[] = [
   { test: /\/(approval-center|task-center)\/count$|\/portfolio\/counts$/, ttl: 30 * SECOND },
   // Reference data: changes rarely, and every change of it passes through here (so invalidation keeps it right).
   { test: /^\/api\/(identity\/users|identity\/roles|identity\/assignment-limit|organization\/units|calendar\/work-calendars|org-structure\/me)\/?(\?.*)?$/, ttl: 5 * MINUTE },
+  // Whether project roles are switched on: a deployment setting, so a long TTL is safe.
+  { test: /^\/api\/project-management\/access\/feature$/, ttl: 5 * MINUTE },
+  // The schedule plan is asked for by the tab's data section and by its working copy within the same moment: one request serves both.
+  { test: /\/schedule\/plan(\?.*)?$/, ttl: 5 * SECOND },
   // What waits for the user: shared while it is read, and dropped by every decision or submission (see DEPENDENCIES).
   { test: /^\/api\/workflow\/approval-center\/?$/, ttl: 15 * SECOND },
   // Project data read in batches.

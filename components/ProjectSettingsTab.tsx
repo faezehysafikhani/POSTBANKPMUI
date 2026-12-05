@@ -174,7 +174,7 @@ export const ProjectSettingsTab = ({
 
     // The approval chains that apply to this project (its own where it has one, otherwise the organisation's), read when the tab opens.
     // Before the project exists there is no project to ask: the organisation's chains are the starting point, and nothing is requested with an empty id.
-    useEffect(() => { governance.ensureSettings(); }, []);
+    useEffect(() => { governance.ensureProjectSettings(project.id ?? ''); }, [project.id]);
     useEffect(() => {
         let cancelled = false;
         if (!project.id) {

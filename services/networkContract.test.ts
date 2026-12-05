@@ -1,0 +1,85 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { violationsOf, type RecordedRequest } from './networkContract';
+import { clearReadCache, readThrough } from './readCache';
+import type { ApiResult } from './api';
+
+const src = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+const req = (method: string, path: string, ids = 0): RecordedRequest => ({ method, path, ids });
+
+test('the charter of one project reads that project and the lookups, nothing else', () => {
+  const trace = [
+    req('GET', '/api/project-management/projects/p1'),
+    req('GET', '/api/integrations/project-governance/projects/p1/settings'),
+    req('POST', '/api/workflow/approval-center/for-subjects', 1),
+    req('GET', '/api/project-management/access/feature'),
+    req('GET', '/api/identity/users/')
+  ];
+  assert.deepEqual(violationsOf(['charter'], trace), []);
+});
+
+test('an element that has not been opened reads nothing: schedule and risk requests are violations on the charter', () => {
+  const trace = [req('POST', '/api/project-management/risks/for-projects', 1), req('GET', '/api/project-management/waterfall/schedule/plan')];
+  assert.equal(violationsOf(['charter'], trace).length, 2);
+  assert.deepEqual(violationsOf(['charter', 'schedule', 'risks'], trace), []);
+});
+
+test('a batch read that carries more than one project is a violation (the all-projects load)', () => {
+  const trace = [req('POST', '/api/project-management/risks/for-projects', 11), req('POST', '/api/project-management/waterfall/schedule/plans', 11)];
+  assert.equal(violationsOf(['schedule', 'risks'], trace).length, 2);
+});
+
+test('the organisation-wide lists are never read by the editor', () => {
+  const trace = [
+    req('GET', '/api/integrations/project-governance/projects'),
+    req('GET', '/api/workflow/approval-center/'),
+    req('GET', '/api/project-management/projects')
+  ];
+  assert.equal(violationsOf(['charter', 'schedule', 'risks'], trace).length, 3);
+});
+
+test('code: the editor page asks for its project and its project settings only, never the full loads', () => {
+  const app = src('App.tsx');
+  const editBranch = app.slice(app.indexOf('if (PROJECT_EDIT_PAGES.has(page))'), app.indexOf('if (!PAGES_WITH_OWN_DATA.has(page))'));
+  assert.ok(editBranch.includes('ensureProject('), 'the editor reads its own project');
+  assert.ok(editBranch.includes('ensureProjectSettings('), 'and its own project settings');
+  for (const forbidden of ['ensureLoaded', 'ensureSettings()', 'ensureInbox', 'ensureSummaries', 'loadRegisters']) assert.ok(!editBranch.includes(forbidden), `the editor branch must not call ${forbidden}`);
+});
+
+test('code: opening a tab does not read the approvals inbox; only a possible substitute does', () => {
+  const page = src('pages/ProjectPages.tsx');
+  const tabEffect = page.slice(page.indexOf('const sections: ProjectSection[] = TAB_SECTIONS'), page.indexOf('/** Runs a register change'));
+  assert.ok(!tabEffect.includes('ensureInbox'), 'the tab effect must not read the inbox');
+  assert.ok(page.includes('needsInboxRef'), 'the inbox is read on demand');
+});
+
+test('code: project settings are saved and read per project, never as the whole list', () => {
+  const gov = src('directory/GovernanceContext.tsx');
+  const save = gov.slice(gov.indexOf('saveProjectSettings: async'));
+  assert.ok(save.slice(0, 700).includes('loadOneProjectSettings(projectId)'));
+});
+
+test('code: the project-roles probe asks the feature switch first instead of reading a 404 per project', () => {
+  const access = src('services/backend/projectAccess.ts');
+  assert.ok(access.indexOf('/feature') < access.indexOf('/me`)'));
+});
+
+test('the schedule plan asked twice in a moment is one request', async () => {
+  clearReadCache();
+  let calls = 0;
+  const fetcher = async (): Promise<ApiResult<string>> => { calls++; return { ok: true, value: 'plan' }; };
+  const url = '/api/project-management/waterfall/schedule/plan?projectId=p1';
+  await readThrough('GET', url, undefined, 'me', fetcher);
+  await readThrough('GET', url, undefined, 'me', fetcher);
+  assert.equal(calls, 1);
+});
+
+test('project A and project B are different questions (nothing of A answers B)', async () => {
+  clearReadCache();
+  let calls = 0;
+  const fetcher = async (): Promise<ApiResult<string>> => { calls++; return { ok: true, value: 'x' }; };
+  await readThrough('GET', '/api/project-management/waterfall/schedule/plan?projectId=A', undefined, 'me', fetcher);
+  await readThrough('GET', '/api/project-management/waterfall/schedule/plan?projectId=B', undefined, 'me', fetcher);
+  assert.equal(calls, 2);
+});

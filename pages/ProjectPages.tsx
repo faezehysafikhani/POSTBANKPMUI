@@ -406,6 +406,13 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     // Each tab reads what it shows when it opens (and only then): the charter needs nothing beyond the project itself.
     // Parts already read are not read again; the status tab needs the plan too (its reports carry the progress figures).
     const actionsState = useActions();
+    const needsInboxRef = React.useRef(false);
+    useEffect(() => {
+        if (needsInboxRef.current) {
+            needsInboxRef.current = false;
+            governance.ensureInbox();
+        }
+    });
     useEffect(() => {
         const id = existingProject?.id;
         // A locked section (the first charter is not approved yet) reads nothing: no data request for it is made.
@@ -415,9 +422,6 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         sections.forEach(section => void registers.ensureProjectSection(id, section));
         if (activeTab === 'actions')
             actionsState.ensureLoaded();
-        // Tabs with approve / reject buttons need the approvals waiting for the user.
-        if (activeTab !== 'charter')
-            governance.ensureInbox();
         // The saved copies of the schedule (baselines) belong to the schedule tab of a waterfall project.
         if (activeTab === 'schedule' && existingProject.type === 'waterfall')
             void registers.loadSnapshots(id);
@@ -676,8 +680,14 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                 const isPM = currentUser && String(projectData.projectManagerId) === String(currentUser.id);
                 const isOwner = currentUser && String(projectData.ownerId || 1) === String(currentUser.id);
                 // Whose turn it is comes from the backend's workflow (a substitute's included).
-                const isApprover = currentUser && (String(item.currentApproverId) === String(currentUser.id) || governance.waitingForMe(item.id));
-                return isSubmitter || isAdmin || isPM || isOwner || isApprover;
+                const isApprover = currentUser && String(item.currentApproverId) === String(currentUser.id);
+                if (isSubmitter || isAdmin || isPM || isOwner || isApprover)
+                    return true;
+                // Only a possible substitute is left: the approvals waiting for the user are read now - and only in this case,
+                // never just because a tab was opened.
+                if (!governance.inboxLoaded)
+                    needsInboxRef.current = true;
+                return !!currentUser && governance.waitingForMe(item.id);
             });
         };
         // The business lock: until the project's FIRST charter is approved only the charter and the settings are usable. A locked section is

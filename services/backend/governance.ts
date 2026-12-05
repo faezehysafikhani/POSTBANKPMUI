@@ -54,6 +54,8 @@ export const governanceApi = {
   settings: () => api.get<BackendGovernanceSettings>(`${gov}/settings`),
   saveSettings: (settings: BackendGovernanceSettings) => api.put<BackendGovernanceSettings>(`${gov}/settings`, settings),
   projectSettings: () => api.get<BackendProjectGovernance[]>(`${gov}/projects`),
+  /** One project's sections and access settings - what an editor needs (never the whole organisation's list). */
+  projectSettingsOf: (projectId: string) => api.get<BackendProjectGovernance>(`${gov}/projects/${projectId}/settings`),
   saveProjectSettings: (projectId: string, body: { enabledTabs: string[] | null; contractAccess: BackendAccessMatrix | null; invoiceAccess: BackendAccessMatrix | null }) =>
     api.put<BackendProjectGovernance>(`${gov}/projects/${projectId}/settings`, body)
 };
