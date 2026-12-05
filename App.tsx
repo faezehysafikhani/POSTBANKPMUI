@@ -640,11 +640,12 @@ const AppContent = () => {
                 return <MainMenu onNavigate={handleNavigate} currentUser={currentUser} overdueProjectsCount={overdueProjectsCount} pendingApprovalsCount={pendingApprovalsCount} taskCenterNotificationCount={taskCenterNotificationCount}/>;
             case 'settings_profile':
                 return <SettingsProfilePage userId={auth.session?.user.id ?? ''} onLogout={handleLogout}
-                    projectSettings={currentUser.role === 'Admin' ? (
+                    projectSettings={currentUser.role === 'Admin' || auth.can('ProjectAccess.ManageTemplates') ? (
                         <ProjectSettingsTabs
                             workflow={{ onNavigate: handleNavigate, currentUser, users }}
                             calendars={calendars} onDeleteCalendar={handleDeleteCalendar}
-                            projectStatuses={projectStatuses} onNavigate={handleNavigate}/>
+                            projectStatuses={projectStatuses} onNavigate={handleNavigate}
+                            onlyAccess={currentUser.role !== 'Admin'}/>
                     ) : undefined}/>;
             case 'create_project':
                 return <CreateProjectPage onNavigate={handleNavigate}/>;

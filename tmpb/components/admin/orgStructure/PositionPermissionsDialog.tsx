@@ -60,7 +60,8 @@ export const PositionPermissionsDialog: React.FC<{
     return (groups || [])
       .map((g) => ({
         module: g.module,
-        permissions: g.permissions.filter((p) => isListedPermission(p.name)
+        // A permission decided per project comes from the person's project role (owner, manager, team member), not from a post.
+        permissions: g.permissions.filter((p) => isListedPermission(p.name) && p.scope !== 'Project'
           && (!term || `${p.name} ${p.description} ${moduleTitle(g.module)}`.toLowerCase().includes(term))),
       }))
       .filter((g) => g.permissions.length > 0);

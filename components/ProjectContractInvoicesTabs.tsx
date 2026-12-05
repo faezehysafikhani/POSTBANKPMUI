@@ -49,13 +49,20 @@ export const ContractModal = ({
     onClose,
     onSave,
     contract,
-    isEditing = false
+    isEditing = false,
+    canEditContract = true,
+    canManageAddenda = true,
+    canSubmit = true
 }: {
     isOpen: boolean;
     onClose: () => void;
     onSave: (contractData: ProjectContract, mode?: 'draft' | 'sent') => Promise<boolean> | void;
     contract?: ProjectContract | null;
     isEditing?: boolean;
+    /** What this person may do in the project (project roles); all true where that is not decided per person. */
+    canEditContract?: boolean;
+    canManageAddenda?: boolean;
+    canSubmit?: boolean;
 }): ReactElement | null => {
     const { t, language } = useContext(LocalizationContext);
     const { theme } = useContext(ThemeContext);
@@ -198,7 +205,7 @@ export const ContractModal = ({
 
                     React.createElement("div", { className: "modal-body", style: { display: 'flex', flexDirection: 'column', gap: '1.25rem' } },
                         // Main Contract Fields Grid
-                        React.createElement("div", { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' } },
+                        React.createElement("fieldset", { disabled: !canEditContract, style: { border: 0, padding: 0, margin: 0, minWidth: 0 } }, React.createElement("div", { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' } },
                             React.createElement("div", { className: "form-group" },
                                 React.createElement("label", { htmlFor: "contract-num", style: { fontWeight: 600 } },
                                     isFa ? 'شماره قرارداد *' : 'Contract Number *'
@@ -303,7 +310,7 @@ export const ContractModal = ({
                                     placeholder: isFa ? 'واحد یا سازمان بهره‌بردار' : 'Beneficiary unit / organization'
                                 })
                             )
-                        ),
+                        )),
 
                         React.createElement("div", { className: "form-group" },
                             React.createElement("label", { htmlFor: "contract-desc" }, isFa ? 'شرح و توضیحات قرارداد' : 'Contract Description'),
@@ -352,7 +359,7 @@ export const ContractModal = ({
                                         }
                                     }, isFa ? `${toPersianDigits(amendments.length)} الحاقیه` : `${amendments.length} Amendments`)
                                 ),
-                                !isAddingAmendment && !(contract && contract.isApproved === false) && React.createElement("button", {
+                                !isAddingAmendment && canManageAddenda && !(contract && contract.isApproved === false) && React.createElement("button", {
                                     type: "button",
                                     onClick: handleOpenAddAmendment,
                                     style: {
@@ -484,13 +491,13 @@ export const ContractModal = ({
                                                     React.createElement("td", null, amend.description || '-'),
                                                     React.createElement("td", { style: { textAlign: 'center' } },
                                                         React.createElement("div", { style: { display: 'inline-flex', gap: '4px' } },
-                                                            React.createElement("button", {
+                                                            canManageAddenda && React.createElement("button", {
                                                                 type: "button",
                                                                 onClick: () => handleOpenEditAmendment(amend),
                                                                 className: "action-icon edit",
                                                                 title: isFa ? 'ویرایش الحاقیه' : 'Edit'
                                                             }, React.createElement("span", { className: "material-symbols-outlined", style: { fontSize: '1.1rem' } }, "edit")),
-                                                            React.createElement("button", {
+                                                            canManageAddenda && React.createElement("button", {
                                                                 type: "button",
                                                                 onClick: () => handleDeleteAmendment(amend.id),
                                                                 className: "action-icon delete",
@@ -538,8 +545,9 @@ export const ContractModal = ({
 
                     React.createElement("div", { className: "modal-footer" },
                         React.createElement("button", { type: "button", onClick: onClose, className: "action-button cancel" }, t('cancel')),
-                        ...((!isEditing || contract?.isDraft || contract?.isRejected) ? [React.createElement("button", { key: 'draft', type: "submit", value: "draft", className: "action-button secondary" }, isFa ? 'ذخیره پیش‌نویس' : 'Save draft')] : []),
-                        React.createElement("button", { type: "submit", value: "sent", className: "action-button primary" }, (!isEditing || contract?.isDraft || contract?.isRejected) ? (isFa ? 'ارسال برای تأیید' : 'Submit for approval') : t('update'))
+                        ...((!isEditing || contract?.isDraft || contract?.isRejected) && (canEditContract || canManageAddenda) ? [React.createElement("button", { key: 'draft', type: "submit", value: "draft", className: "action-button secondary" }, isFa ? 'ذخیره پیش‌نویس' : 'Save draft')] : []),
+                        // Sending for approval needs Submit; saving an already approved contract needs a right to change it or its addenda.
+                        ((!isEditing || contract?.isDraft || contract?.isRejected) ? canSubmit : (canEditContract || canManageAddenda)) && React.createElement("button", { type: "submit", value: "sent", className: "action-button primary" }, (!isEditing || contract?.isDraft || contract?.isRejected) ? (isFa ? 'ارسال برای تأیید' : 'Submit for approval') : t('update'))
                     )
                 )
             )
@@ -557,7 +565,8 @@ export const InvoiceModal = ({
     onSave,
     invoice,
     contracts = [],
-    isEditing = false
+    isEditing = false,
+    canSubmit = true
 }: {
     isOpen: boolean;
     onClose: () => void;
@@ -565,6 +574,8 @@ export const InvoiceModal = ({
     invoice?: ProjectInvoice | null;
     contracts?: ProjectContract[];
     isEditing?: boolean;
+    /** Whether this person may send an invoice for approval (project roles); true where that is not decided per person. */
+    canSubmit?: boolean;
 }): ReactElement | null => {
     const { t, language } = useContext(LocalizationContext);
     const { theme } = useContext(ThemeContext);
@@ -746,7 +757,8 @@ export const InvoiceModal = ({
                     React.createElement("div", { className: "modal-footer" },
                         React.createElement("button", { type: "button", onClick: onClose, className: "action-button cancel" }, t('cancel')),
                         ...((!isEditing || invoice?.isDraft || invoice?.isRejected) ? [React.createElement("button", { key: 'draft', type: "submit", value: "draft", className: "action-button secondary" }, isFa ? 'ذخیره پیش‌نویس' : 'Save draft')] : []),
-                        React.createElement("button", { type: "submit", value: "sent", className: "action-button primary" }, (!isEditing || invoice?.isDraft || invoice?.isRejected) ? (isFa ? 'ارسال برای تأیید' : 'Submit for approval') : t('update'))
+                        // Sending an invoice for approval needs Submit.
+                        (((!isEditing || invoice?.isDraft || invoice?.isRejected) && !canSubmit) ? null : React.createElement("button", { type: "submit", value: "sent", className: "action-button primary" }, (!isEditing || invoice?.isDraft || invoice?.isRejected) ? (isFa ? 'ارسال برای تأیید' : 'Submit for approval') : t('update')))
                     )
                 )
             )
@@ -766,6 +778,10 @@ export const ProjectContractsTab = ({
     onDeleteContract,
     isReadOnly = false,
     isManager = false,
+    canEdit = true,
+    canDelete = true,
+    canSubmit = true,
+    canManageAddenda = true,
     currentUser,
     isModalOpen: externalIsModalOpen,
     onCloseModal: externalOnCloseModal,
@@ -782,6 +798,11 @@ export const ProjectContractsTab = ({
     onDeleteContract: (id: string) => void;
     isReadOnly?: boolean;
     isManager?: boolean;
+    /** What this person may do with contracts in the project (project roles); all true where that is not decided per person. */
+    canEdit?: boolean;
+    canDelete?: boolean;
+    canSubmit?: boolean;
+    canManageAddenda?: boolean;
     currentUser?: User | null;
     isModalOpen?: boolean;
     onCloseModal?: () => void;
@@ -868,6 +889,9 @@ export const ProjectContractsTab = ({
                     onSave={handleSaveContract}
                     contract={editingContract}
                     isEditing={!!editingContract}
+                    canEditContract={editingContract ? canEdit : true}
+                    canManageAddenda={canManageAddenda}
+                    canSubmit={canSubmit}
                 />
             )}
 
@@ -1040,12 +1064,12 @@ export const ProjectContractsTab = ({
                                             </td>
                                             <td style={{ textAlign: 'center', padding: '0.45rem 0.6rem' }}>
                                                 <div style={{ display: 'inline-flex', gap: '3px' }}>
-                                                    {!isReadOnly && canTouch(c) && c.isDraft && onSubmitContract && (
+                                                    {!isReadOnly && canTouch(c) && canSubmit && c.isDraft && onSubmitContract && (
                                                         <button type="button" onClick={() => onSubmitContract(c.id)} className="action-icon" title={isFa ? 'ارسال برای تأیید' : 'Submit for approval'} style={{ padding: '3px', color: 'var(--primary-color, #02c754)' }}>
                                                             <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>send</span>
                                                         </button>
                                                     )}
-                                                    {!isReadOnly && canTouch(c) && (
+                                                    {!isReadOnly && canTouch(c) && (canEdit || canManageAddenda) && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleOpenEdit(c)}
@@ -1056,7 +1080,7 @@ export const ProjectContractsTab = ({
                                                             <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>edit</span>
                                                         </button>
                                                     )}
-                                                    {!isReadOnly && canTouch(c) && (
+                                                    {!isReadOnly && canTouch(c) && canDelete && (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleDelete(c.id)}
@@ -1084,7 +1108,7 @@ export const ProjectContractsTab = ({
                                                             <h5 style={{ margin: 0, fontSize: '0.8rem', color: '#b45309', fontWeight: 700 }}>
                                                                 {isFa ? `لیست الحاقیه‌های قرارداد «${c.title}»:` : `Addendums for contract: ${c.title}`}
                                                             </h5>
-                                                            {!isReadOnly && (
+                                                            {!isReadOnly && canManageAddenda && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => handleOpenEdit(c)}
@@ -1155,6 +1179,9 @@ export const ProjectInvoicesTab = ({
     onDeleteInvoice,
     isReadOnly = false,
     isManager = false,
+    canEdit = true,
+    canDelete = true,
+    canSubmit = true,
     currentUser,
     isModalOpen: externalIsModalOpen,
     onCloseModal: externalOnCloseModal,
@@ -1172,6 +1199,10 @@ export const ProjectInvoicesTab = ({
     onDeleteInvoice: (invoice: ProjectInvoice) => void;
     isReadOnly?: boolean;
     isManager?: boolean;
+    /** What this person may do with invoices in the project (project roles); all true where that is not decided per person. */
+    canEdit?: boolean;
+    canDelete?: boolean;
+    canSubmit?: boolean;
     currentUser?: User | null;
     isModalOpen?: boolean;
     onCloseModal?: () => void;
@@ -1253,6 +1284,7 @@ export const ProjectInvoicesTab = ({
                     invoice={editingInvoice}
                     contracts={contracts}
                     isEditing={!!editingInvoice}
+                    canSubmit={canSubmit}
                 />
             )}
 
@@ -1411,12 +1443,12 @@ export const ProjectInvoicesTab = ({
                                         <td style={{ fontSize: '0.74rem', color: '#648b74', padding: '0.45rem 0.6rem' }}>{inv.description || '-'}</td>
                                         <td style={{ textAlign: 'center', padding: '0.45rem 0.6rem' }}>
                                             <div style={{ display: 'inline-flex', gap: '3px' }}>
-                                                {!isReadOnly && canTouch(inv) && inv.isDraft && onSubmitInvoice && (
+                                                {!isReadOnly && canTouch(inv) && canSubmit && inv.isDraft && onSubmitInvoice && (
                                                     <button type="button" onClick={() => onSubmitInvoice(inv)} className="action-icon" title={isFa ? 'ارسال برای تأیید' : 'Submit for approval'} style={{ padding: '3px', color: 'var(--primary-color, #02c754)' }}>
                                                         <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>send</span>
                                                     </button>
                                                 )}
-                                                {!isReadOnly && canTouch(inv) && (
+                                                {!isReadOnly && canTouch(inv) && canEdit && (
                                                     <button
                                                         type="button"
                                                         onClick={() => handleOpenEdit(inv)}
@@ -1427,7 +1459,7 @@ export const ProjectInvoicesTab = ({
                                                         <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>edit</span>
                                                     </button>
                                                 )}
-                                                {!isReadOnly && canTouch(inv) && (
+                                                {!isReadOnly && canTouch(inv) && canDelete && (
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDelete(inv)}

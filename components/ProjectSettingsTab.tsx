@@ -10,6 +10,8 @@ import { formatDate, toPersianDigits } from '../utils';
 import { DynamicWorkflowSettingsEditor } from './DynamicWorkflowSettingsEditor';
 import { emptyWorkflowSettings, TABS_OF_ENTITY, useGovernance } from '../directory/GovernanceContext';
 
+import { ProjectAccessPanel } from './projectAccess/ProjectAccessPanel';
+
 export const ProjectSettingsTab = ({
     project,
     calendar,
@@ -262,7 +264,7 @@ export const ProjectSettingsTab = ({
                     React.createElement("div", { className: "settings-grid-2col" },
                         React.createElement("div", { className: "form-group" },
                             React.createElement("label", { htmlFor: "weightingType" }, t('weightingType')),
-                            React.createElement("select", { id: "weightingType", value: localWeightingType, onChange: (e: ChangeEvent<HTMLSelectElement>) => setLocalWeightingType(e.target.value as any) },
+                            React.createElement("select", { id: "weightingType", disabled: isReadOnly, value: localWeightingType, onChange: (e: ChangeEvent<HTMLSelectElement>) => setLocalWeightingType(e.target.value as any) },
                                 React.createElement("option", { value: "manual" }, t('manual')),
                                 React.createElement("option", { value: "time-based" }, t('timeBased')),
                                 React.createElement("option", { value: "cost-based" }, t('costBased')),
@@ -272,7 +274,7 @@ export const ProjectSettingsTab = ({
                         ),
                         React.createElement("div", { className: "form-group" },
                             React.createElement("label", { htmlFor: "plannedProgressCalculation" }, t('plannedProgressCalculation')),
-                            React.createElement("select", { id: "plannedProgressCalculation", value: localPlannedProgressType, onChange: (e: ChangeEvent<HTMLSelectElement>) => setLocalPlannedProgressType(e.target.value as any) },
+                            React.createElement("select", { id: "plannedProgressCalculation", disabled: isReadOnly, value: localPlannedProgressType, onChange: (e: ChangeEvent<HTMLSelectElement>) => setLocalPlannedProgressType(e.target.value as any) },
                                 React.createElement("option", { value: "continuous" }, t('continuousTime')),
                                 React.createElement("option", { value: "zero-hundred" }, t('zeroHundred'))
                             )
@@ -281,15 +283,15 @@ export const ProjectSettingsTab = ({
                     localWeightingType === 'combined' && React.createElement("div", { className: "combined-weight-factors", style: { marginTop: '1rem' } },
                         React.createElement("div", { className: "form-group" },
                             React.createElement("label", { htmlFor: "timeWeightFactor" }, t('timeWeightFactor')),
-                            React.createElement("input", { type: "number", id: "timeWeightFactor", value: timeWeightFactor, onChange: (e) => setTimeWeightFactor(Number(e.target.value)), min: "0", max: "100" })
+                            React.createElement("input", { type: "number", id: "timeWeightFactor", disabled: isReadOnly, value: timeWeightFactor, onChange: (e) => setTimeWeightFactor(Number(e.target.value)), min: "0", max: "100" })
                         ),
                         React.createElement("div", { className: "form-group" },
                             React.createElement("label", { htmlFor: "costWeightFactor" }, t('costWeightFactor')),
-                            React.createElement("input", { type: "number", id: "costWeightFactor", value: costWeightFactor, onChange: (e) => setCostWeightFactor(Number(e.target.value)), min: "0", max: "100" })
+                            React.createElement("input", { type: "number", id: "costWeightFactor", disabled: isReadOnly, value: costWeightFactor, onChange: (e) => setCostWeightFactor(Number(e.target.value)), min: "0", max: "100" })
                         ),
                         React.createElement("div", { className: "form-group" },
                             React.createElement("label", { htmlFor: "complexityWeightFactor" }, t('complexityWeightFactor')),
-                            React.createElement("input", { type: "number", id: "complexityWeightFactor", value: complexityWeightFactor, onChange: (e) => setComplexityWeightFactor(Number(e.target.value)), min: "0", max: "100" })
+                            React.createElement("input", { type: "number", id: "complexityWeightFactor", disabled: isReadOnly, value: complexityWeightFactor, onChange: (e) => setComplexityWeightFactor(Number(e.target.value)), min: "0", max: "100" })
                         ),
                         React.createElement("p", { className: `total-factor ${totalWeightFactor !== 100 ? 'error' : ''}`, style: { gridColumn: '1 / -1', margin: '0.5rem 0' } },
                             `${t('totalWeightFactor')}: ${language === 'fa' ? toPersianDigits(totalWeightFactor) : totalWeightFactor}%`
@@ -740,6 +742,8 @@ export const ProjectSettingsTab = ({
                     )
                 )
             )
-        )
+        ),
+        // What each project role may do in this project (shown only where project roles are on).
+        !isReadOnly && React.createElement(ProjectAccessPanel, { projectId: project.id })
     );
 };

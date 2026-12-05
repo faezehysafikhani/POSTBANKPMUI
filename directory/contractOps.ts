@@ -95,8 +95,12 @@ export function createContractOps(deps: ContractDeps) {
       const stored = (deps.getProject(projectId)?.contracts ?? []).find(c => c.id === contract.id);
       let contractId = contract.id;
       if (stored && isStored(contract.id)) {
-        const updated = await contractsApi.update(contract.id, toContractBody(contract));
-        if (!updated.ok) return settle(projectId, updated);
+        // The contract's own fields are only sent when they changed: someone who may manage its addenda but not edit it
+        // changes the addenda alone, and the backend would refuse the contract update.
+        if (JSON.stringify(toContractBody(contract)) !== JSON.stringify(toContractBody(stored))) {
+          const updated = await contractsApi.update(contract.id, toContractBody(contract));
+          if (!updated.ok) return settle(projectId, updated);
+        }
         // An edited contract that had been refused, or only saved before, goes for approval when the user sends it.
         if (mode === 'sent' && (stored.isRejected || stored.isDraft)) {
           const resubmitted = await sendContract(contract.id);
