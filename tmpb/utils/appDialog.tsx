@@ -84,12 +84,13 @@ const Dialog: React.FC<{ request: Request }> = ({ request }) => {
     ? 'bg-rose-600 hover:bg-rose-700 focus:ring-rose-400'
     : 'bg-indigo-600 hover:bg-indigo-700 focus:ring-indigo-400';
   return (
-    <div dir="rtl" style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }} className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-xs" onMouseDown={(e) => { if (e.target === e.currentTarget && request.kind !== 'alert') finish(false); }}>
+    <div dir="rtl" style={{ position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', background: 'rgba(15,23,42,0.45)', zIndex: 100000 }} className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-xs" onMouseDown={(e) => { if (e.target === e.currentTarget && request.kind !== 'alert') finish(false); }}>
       <div role={request.kind === 'alert' ? 'alertdialog' : 'dialog'} aria-modal="true" aria-label={request.message} data-app-dialog={request.kind}
+        style={{ width: '100%', maxWidth: '28rem', background: '#fff', color: '#1e293b', borderRadius: '1rem', border: '1px solid #e2e8f0', boxShadow: '0 20px 48px rgba(0,0,0,.25)', overflow: 'hidden' }}
         className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl">
         <form onSubmit={(e) => { e.preventDefault(); finish(true); }}>
           <div className="p-5 space-y-3">
-            <p className="text-sm leading-7 text-slate-800 dark:text-slate-100 whitespace-pre-line">{request.message}</p>
+            <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.9, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }} className="text-sm leading-7 text-slate-800 dark:text-slate-100 whitespace-pre-line">{request.message}</p>
             {request.kind === 'prompt' && (
               <input ref={inputRef} value={value} onChange={(e) => setValue(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-800 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/40" />

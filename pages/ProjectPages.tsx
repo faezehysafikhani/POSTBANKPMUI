@@ -463,6 +463,10 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     // With project roles on, what the person's role holds in this project decides (the backend checks every request itself);
     // otherwise, or until that is known, the rule above stays.
     const access = useProjectPermissions(projectData.id);
+    // Same as the backend's manager test for "change others' items": ManageAll, the project's manager or its owner (no fallback owner).
+    const isProjectManagerLevel = !!(currentUser && (canDo('Projects.ManageAll') ||
+        (!!projectData.projectManagerId && String(projectData.projectManagerId) === String(currentUser.id)) ||
+        (!!projectData.ownerId && String(projectData.ownerId) === String(currentUser.id))));
     const mayIn = (...permissions: string[]): boolean =>
         access.enabled && access.ready ? permissions.some(permission => access.can(permission)) : isPMOrOwnerOrAdmin;
     // For single actions: with project roles on, the person's role decides; otherwise nothing is hidden (the backend still refuses).
@@ -701,7 +705,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         if (!outcome.ok)
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                     },
-                    isManager: isPMOrOwnerOrAdmin,
+                    isManager: isProjectManagerLevel,
                     isReadOnly: !mayIn('Contracts.Create', 'Contracts.Edit', 'Contracts.ManageAddenda', 'Contracts.Delete', 'Contracts.Submit'),
                     canEdit: allowedIn('Contracts.Edit'),
                     canDelete: allowedIn('Contracts.Delete'),
@@ -740,7 +744,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         if (!outcome.ok)
                             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
                     },
-                    isManager: isPMOrOwnerOrAdmin,
+                    isManager: isProjectManagerLevel,
                     isReadOnly: !mayIn('Contracts.ManageInvoices', 'Contracts.Submit'),
                     canEdit: allowedIn('Contracts.ManageInvoices'),
                     canDelete: allowedIn('Contracts.ManageInvoices'),
