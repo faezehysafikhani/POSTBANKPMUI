@@ -20,10 +20,11 @@ const ItemEye = ({ kind, item, users = [] }: { kind: string; item: any; users?: 
     const [open, setOpen] = useState(false);
     const lvl = (v?: string) => v ? (EYE_LEVEL[String(v).toLowerCase()]?.[fa ? 0 : 1] ?? v) : v;
     const who = (id?: any) => { if (id === undefined || id === null || id === '') return undefined; const u = users.find(x => String(x.id) === String(id)); return u ? u.name : String(id); };
+    const whoFull = (id?: any) => { if (id === undefined || id === null || id === '') return undefined; const u = users.find(x => String(x.id) === String(id)); return u ? (u.name ? `${u.name} (${u.username})` : u.username) : undefined; };
     const day = (d?: string) => d ? formatDate(d, language) : d;
     const docTypes: Record<string, TranslationKey> = { Report: 'report', Letter: 'letter', 'Meeting Minutes': 'meetingMinutes', Other: 'other' };
-    const approval = item.isDraft ? (fa ? 'پیش‌نویس' : 'Draft') : item.isRejected ? (fa ? 'رد شده' : 'Rejected') : item.isApproved ? (fa ? 'تأیید شده' : 'Approved') : (fa ? 'در انتظار تأیید' : 'Pending approval');
-    const common: [string, any][] = [[fa ? 'ثبت‌کننده' : 'Submitted by', who(item.submittedBy)], [fa ? 'وضعیت تأیید' : 'Approval status', approval], [fa ? 'تأییدکننده' : 'Approver', item.isApproved || item.isDraft ? undefined : who(item.currentApproverId)]];
+    const approval = item.isDraft ? (fa ? 'پیش‌نویس' : 'Draft') : item.isRejected ? (fa ? 'عدم تایید' : 'Rejected') : item.isApproved ? (fa ? 'تأیید شده' : 'Approved') : (fa ? 'در انتظار تأیید' : 'Pending approval');
+    const common: [string, any][] = [[fa ? 'ثبت‌کننده' : 'Submitted by', who(item.submittedBy)], [fa ? 'وضعیت تأیید' : 'Approval status', approval], [fa ? 'تأییدکننده' : 'Approver', item.isDraft ? undefined : whoFull(item.isApproved === false && !item.isRejected ? item.currentApproverId : item.approvalHistory?.slice().reverse().find((h: any) => h.action !== 'Submitted')?.actorId)]];
     const spec: Record<string, { title: string; rows: [string, any][] }> = {
         risk: { title: fa ? 'مشاهده‌ی ریسک' : 'View risk', rows: [[fa ? 'شرح ریسک' : 'Description', item.description], [fa ? 'احتمال' : 'Probability', lvl(item.probability)], [fa ? 'اثر' : 'Impact', lvl(item.impact)], [fa ? 'برنامه پاسخ' : 'Response plan', item.responsePlan], [fa ? 'مسئول' : 'Assigned to', who(item.assignedTo)]] },
         sh: { title: fa ? 'مشاهده‌ی ذینفع' : 'View stakeholder', rows: [[fa ? 'نام' : 'Name', item.name], [fa ? 'قدرت' : 'Power', lvl(item.power)], [fa ? 'علاقه' : 'Interest', lvl(item.interest)], [fa ? 'استراتژی' : 'Strategy', item.strategy], [fa ? 'نیازمندی‌ها' : 'Requirements', item.requirements]] },
