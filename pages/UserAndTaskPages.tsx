@@ -1569,10 +1569,10 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         initialComment: '',
         reasonRequired: pendingTabItemReview.tabId === 'waterfall' || !!pendingTabItemReview.reasonRequired,
         status: pendingTabItemReview.status,
-        onSave: (comment, overrideStatus) => {
+        onSave: async (comment, overrideStatus) => {
             const finalStatus = overrideStatus || pendingTabItemReview.status;
             if (pendingTabItemReview.instanceId) {
-                void decideLine(pendingTabItemReview.instanceId, finalStatus === 'Approved', comment);
+                await decideLine(pendingTabItemReview.instanceId, finalStatus === 'Approved', comment);
             }
             else if (finalStatus === 'Approved') {
                 handleApproveTabItem(pendingTabItemReview.projectId, pendingTabItemReview.tabId, pendingTabItemReview.itemId, comment);

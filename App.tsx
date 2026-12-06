@@ -519,19 +519,18 @@ const AppContent = () => {
     };
     // Every approval - a project's, a progress report, a status request - is decided in the backend's workflow: it records the decision, moves to
     // the next step or finishes, and checks that the signed-in person is the one who may decide.
-    const handleSaveApprovalComment = (comment: string, statusOverride?: 'Approved' | 'Rejected', options?: {
+    const decideApprovalComment = (comment: string, statusOverride?: 'Approved' | 'Rejected', options?: {
         approvedProgress?: number;
         isPartialRejection?: boolean;
-    }) => {
+    }): Promise<unknown> | void => {
         if (!approvalCommentModalState)
             return;
         const { type, id, status: defaultStatus } = approvalCommentModalState;
         const status = statusOverride || defaultStatus;
-        setApprovalCommentModalState(null);
         // After a decision the inbox is read again, so the decided item leaves the approval list at once.
         const refreshInbox = () => void governance.refreshInbox();
         if (type === 'project') {
-            projectsState.decide('project', id, id, status === 'Approved', comment).then(outcome => setInfoModal(outcome.ok
+            return projectsState.decide('project', id, id, status === 'Approved', comment).then(outcome => setInfoModal(outcome.ok
                 ? { title: t('updateStatus'), message: t('projectApprovalReviewed') }
                 : { title: t('error'), message: outcome.message || t('error') })).finally(refreshInbox);
             return;
@@ -543,7 +542,7 @@ const AppContent = () => {
         if (update.activityId || update.taskId) {
             // A refused report of an activity never changes its official progress (no partial refusal); only an agile task's request may carry one.
             const partial = status === 'Rejected' && !!options?.isPartialRejection && options.approvedProgress !== undefined && !update.activityId;
-            projectsState.decideUpdate(update.projectId!, update.id, status === 'Approved', comment, update.activityId && partial ? options!.approvedProgress : undefined, update.taskId && partial ? (options!.approvedProgress === 100 ? 'Done' : 'Doing') : undefined).then(outcome => setInfoModal(outcome.ok
+            return projectsState.decideUpdate(update.projectId!, update.id, status === 'Approved', comment, update.activityId && partial ? options!.approvedProgress : undefined, update.taskId && partial ? (options!.approvedProgress === 100 ? 'Done' : 'Doing') : undefined).then(outcome => setInfoModal(outcome.ok
                 ? { title: t('updateStatus'), message: partial && update.activityId
                         ? (language === 'fa'
                             ? `پیشرفت اعلامی رد شد اما درصد پیشرفت تاییدی (${toPersianDigits(options!.approvedProgress!)}٪) ثبت گردید و ملاک تمام محاسبات قرار گرفت.`
@@ -554,9 +553,21 @@ const AppContent = () => {
         }
         // A request to change an action's status.
         if (update.actionId) {
-            actionsState.decide(update.id, status === 'Approved', comment).then(outcome => setInfoModal(outcome.ok
+            return actionsState.decide(update.id, status === 'Approved', comment).then(outcome => setInfoModal(outcome.ok
                 ? { title: t('updateStatus'), message: t('reviewComplete') }
                 : { title: t('error'), message: outcome.message || t('error') })).finally(refreshInbox);
+        }
+    };
+    /** The window stays open with «در حال تأیید…» until the backend has recorded the decision, then closes. */
+    const handleSaveApprovalComment = async (comment: string, statusOverride?: 'Approved' | 'Rejected', options?: {
+        approvedProgress?: number;
+        isPartialRejection?: boolean;
+    }) => {
+        try {
+            await decideApprovalComment(comment, statusOverride, options);
+        }
+        finally {
+            setApprovalCommentModalState(null);
         }
     };
     ;

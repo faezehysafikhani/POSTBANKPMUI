@@ -49,11 +49,24 @@ export const ApprovalCommentModal = ({ title, initialComment = '', submittedProg
     onSave: (comment: string, status: 'Approved' | 'Rejected', options?: {
         approvedProgress?: number;
         isPartialRejection?: boolean;
-    }) => void;
+    }) => void | Promise<unknown>;
     onClose: () => void;
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     const [comment, setComment] = useState(initialComment);
+    // While the decision is being recorded the window shows a loading panel and cannot be used or closed.
+    const [busy, setBusy] = useState<'Approved' | 'Rejected' | null>(null);
+    const mounted = useRef(true);
+    useEffect(() => () => { mounted.current = false; }, []);
+    const save = (text: string, decision: 'Approved' | 'Rejected', options?: { approvedProgress?: number; isPartialRejection?: boolean }) => {
+        if (busy)
+            return;
+        const result = onSave(text, decision, options);
+        if (result && typeof (result as Promise<unknown>).then === 'function') {
+            setBusy(decision);
+            void (result as Promise<unknown>).finally(() => { if (mounted.current) setBusy(null); });
+        }
+    };
     const [rejectionMode, setRejectionMode] = useState<'full' | 'partial'>('full');
     const [confirmedProgress, setConfirmedProgress] = useState<string>(submittedProgress !== undefined ? String(submittedProgress) : '0');
     useEffect(() => {
@@ -72,20 +85,20 @@ export const ApprovalCommentModal = ({ title, initialComment = '', submittedProg
         if (allowApprovedProgress && submittedProgress !== undefined) {
             if (rejectionMode === 'partial') {
                 const parsed = Math.min(100, Math.max(0, parseFloat(confirmedProgress) || 0));
-                onSave(comment, 'Rejected', { isPartialRejection: true, approvedProgress: parsed });
+                save(comment, 'Rejected', { isPartialRejection: true, approvedProgress: parsed });
             }
             else {
-                onSave(comment, 'Rejected', { isPartialRejection: false });
+                save(comment, 'Rejected', { isPartialRejection: false });
             }
         }
         else {
-            onSave(comment, 'Rejected', { isPartialRejection: false });
+            save(comment, 'Rejected', { isPartialRejection: false });
         }
     };
     const handleApproveClick = () => {
-        onSave(comment, 'Approved', { approvedProgress: submittedProgress });
+        save(comment, 'Approved', { approvedProgress: submittedProgress });
     };
-    return (React.createElement("div", { className: "modal-overlay", onClick: () => onClose() }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation(), style: { maxWidth: '650px' } }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, title || (language === 'fa' ? 'تایید / رد پروژه و ثبت نظر ارزیابی' : 'Approve / Reject & Review Comments')), React.createElement("button", { onClick: onClose, className: "modal-close-button" }, React.createElement("span", { className: "material-symbols-outlined" }, "close"))), React.createElement("div", { className: "modal-body" }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "review-comment", style: { fontWeight: 600, display: 'block', marginBottom: '0.4rem', fontSize: '0.88rem' } }, language === 'fa' ? 'شرح پیشنهادات و علت تایید/رد (قابل ویرایش):' : 'Revisions / Comments (Editable):'), React.createElement("textarea", {
+    return (React.createElement("div", { className: "modal-overlay", onClick: () => { if (!busy) onClose(); } }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation(), style: { maxWidth: '650px', position: 'relative' } }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, title || (language === 'fa' ? 'تایید / رد پروژه و ثبت نظر ارزیابی' : 'Approve / Reject & Review Comments')), React.createElement("button", { onClick: onClose, className: "modal-close-button" }, React.createElement("span", { className: "material-symbols-outlined" }, "close"))), React.createElement("div", { className: "modal-body" }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "review-comment", style: { fontWeight: 600, display: 'block', marginBottom: '0.4rem', fontSize: '0.88rem' } }, language === 'fa' ? 'شرح پیشنهادات و علت تایید/رد (قابل ویرایش):' : 'Revisions / Comments (Editable):'), React.createElement("textarea", {
         id: "review-comment",
         value: comment,
         onChange: (e: ChangeEvent<HTMLTextAreaElement>) => setComment(e.target.value),
@@ -151,7 +164,7 @@ export const ApprovalCommentModal = ({ title, initialComment = '', submittedProg
             cursor: 'pointer',
             fontSize: '0.85rem'
         }
-    }, React.createElement("span", { className: "material-symbols-outlined", style: { fontSize: '1.1rem' } }, "cancel"), language === 'fa' ? 'رد' : 'Reject'), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel'))))));
+    }, React.createElement("span", { className: "material-symbols-outlined", style: { fontSize: '1.1rem' } }, "cancel"), language === 'fa' ? 'رد' : 'Reject'), React.createElement("button", { type: "button", onClick: onClose, className: "cancel-btn" }, t('cancel'))), busy && React.createElement("div", { className: "approval-busy", role: "status", "aria-live": "polite", style: { position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.8rem', background: 'rgba(255,255,255,0.88)', borderRadius: 'inherit', zIndex: 5, fontWeight: 700 } }, React.createElement("span", { className: "material-symbols-outlined", style: { fontSize: '2.2rem', animation: 'approval-busy-spin 1s linear infinite' } }, "progress_activity"), React.createElement("span", null, busy === 'Approved' ? (language === 'fa' ? 'در حال تأیید…' : 'Approving…') : (language === 'fa' ? 'در حال ثبت عدم تأیید…' : 'Rejecting…')), React.createElement("style", null, '@keyframes approval-busy-spin{to{transform:rotate(360deg)}}')))));
 };
 export const ActivityDetailsModal = ({ activity, allActivities, onSave, onClose, users }: {
     activity: ProjectActivity;
