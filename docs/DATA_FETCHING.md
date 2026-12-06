@@ -64,3 +64,9 @@ No section has a save button of its own; `e2e/project-settings-regression.cjs` a
   (`approval-status?subjectType=ActivityProgress`). The button is hidden for a report that never entered a workflow.
 - The official actual progress is read-only everywhere; it changes only when a report is approved (or applied at once when the project's
   schedule workflow is off).
+
+## Save and publish (schedule)
+
+- «ذخیره» keeps the draft; «ارسال» publishes it. The tab asks `GET schedule/publication` once on open and after each save/publish
+  (status, last publish time, and the summary the confirmation window prints); nothing is asked per row.
+- The task centre reads the published schedule on the server; the screen does not combine draft and published data.

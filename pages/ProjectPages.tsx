@@ -194,6 +194,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     // The schedule tab keeps its edits in a working copy until its save is pressed: the page only needs to know whether there are any.
     const [scheduleDirty, setScheduleDirty] = useState(false);
     const [savingSchedule, setSavingSchedule] = useState(false);
+    const schedulePublishRef = useRef<(() => Promise<boolean> | boolean) | null>(null);
+    const [publishingSchedule, setPublishingSchedule] = useState(false);
     // The schedule change set (pending, else the last refused) that has a real approval request; the status button needs its id.
     const scheduleDirtyRef = useRef(false);
     scheduleDirtyRef.current = scheduleDirty;
@@ -847,7 +849,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                             currentUser: currentUser,
                             saveRef: scheduleSaveRef,
                             onDirtyChange: setScheduleDirty,
-                            onSavingChange: setSavingSchedule
+                            publishRef: schedulePublishRef,
+                            onSavingChange: setSavingSchedule,
+                            onPublishingChange: setPublishingSchedule
                         }));
                     }
                 }
@@ -1035,6 +1039,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             // Nothing is sent while the schedule is edited: this button sends every change as one unit (the backend applies it or starts the
             // schedule's approval, by the project's own workflow settings).
             own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void scheduleSaveRef.current?.(), busy: savingSchedule });
+            // «ارسال» = publish the saved schedule to the people responsible (not an approval).
+            own.push({ key: 'publish', kind: 'send', icon: 'publish', title: fa0 ? 'ارسال' : 'Publish', onClick: () => void schedulePublishRef.current?.(), busy: publishingSchedule || savingSchedule });
         }
         else if (activeTab === 'settings' && projectData.type === 'waterfall' && mayIn('Projects.Edit')) {
             own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void settingsSaveRef.current?.(), busy: savingSettings });

@@ -1,7 +1,7 @@
 import { persianText } from '../tmpb/utils/errorMessages';
 import type { KanbanStatus, KanbanTask, ProgressUpdate, Project, ProjectActivity, ScheduleSnapshot } from '../types';
 import { agile, BackendBaselineKind, progressOverview, waterfall } from '../services/backend/planning';
-import type { BackendPlan, BackendScheduleRevision, SaveScheduleChangesBody, SaveScheduleChangesResponse } from '../services/backend/planning';
+import type { BackendPlan, BackendScheduleRevision, BackendSchedulePublication, SaveScheduleChangesBody, SaveScheduleChangesResponse } from '../services/backend/planning';
 import { approvals } from '../services/backend/registers';
 import {
   backendTaskStatusOf, dependencyCode, toActivityBody, toTaskBody, toUiPlan, toUiProgressFigures, toUiSnapshot, toUiSnapshotActivities,
@@ -86,6 +86,20 @@ export function createPlanningOps(deps: PlanningDeps) {
       if (!saved.ok || !saved.value) return fail(saved.error?.message, saved.error?.code);
       await refreshPlan(projectId);
       return { ok: true, response: saved.value };
+    },
+
+    /** The publication state of the schedule (draft / published / with unpublished changes) and what publishing now would change. */
+    loadSchedulePublication: async (projectId: string): Promise<{ ok: boolean; publication?: BackendSchedulePublication; message?: string }> => {
+      const loaded = await waterfall.schedulePublication(projectId);
+      return loaded.ok && loaded.value ? { ok: true, publication: loaded.value } : { ok: false, message: persianText(loaded.error?.message) };
+    },
+
+    /** «ارسال»: publishes the last saved schedule to the people responsible (no approval is involved). */
+    publishSchedule: async (projectId: string): Promise<{ ok: boolean; publication?: BackendSchedulePublication; message?: string }> => {
+      const sent = await waterfall.publishSchedule(projectId);
+      if (!sent.ok || !sent.value) return { ok: false, message: persianText(sent.error?.message) };
+      await refreshPlan(projectId);
+      return { ok: true, publication: sent.value };
     },
 
     // ---------------------------------------------------------------------------- waterfall: activities

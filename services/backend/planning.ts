@@ -189,6 +189,16 @@ export interface BackendSCurve {
   actual: { date: string; actualProgress: number; plannedProgress: number }[];
 }
 
+/** Where the publication of a project's schedule stands, and what publishing now would change for the people responsible. */
+export interface BackendSchedulePublication {
+  projectId: string;
+  status: 'Draft' | 'Published' | 'HasUnpublishedChanges' | number;
+  version: number;
+  publishedAtUtc: string | null;
+  publishedByUserId: string | null;
+  pending: { newActivities: number; editedActivities: number; removedActivities: number; changedResponsibles: number; activitiesWithResponsible: number };
+}
+
 export interface BackendProgressReport {
   id: string;
   projectId: string;
@@ -284,6 +294,8 @@ export interface AgileTaskBody {
 export const waterfall = {
   plans: (projectIds: string[]) => api.post<BackendPlan[]>(`${wf}/schedule/plans`, { projectIds }),
   plan: (projectId: string) => api.get<BackendPlan>(`${wf}/schedule/plan${query({ projectId })}`),
+  schedulePublication: (projectId: string) => api.get<BackendSchedulePublication>(`${wf}/schedule/publication${query({ projectId })}`),
+  publishSchedule: (projectId: string) => api.post<BackendSchedulePublication>(`${wf}/schedule/publish`, { projectId }),
   saveScheduleChanges: (body: SaveScheduleChangesBody) => api.post<SaveScheduleChangesResponse>(`${wf}/schedule/changes`, body),
   /** The summaries of many proposals in one call (project and counts), for lists of them. */
   scheduleRevision: (id: string) => api.get<BackendScheduleRevision>(`${wf}/schedule/revisions/${id}`),

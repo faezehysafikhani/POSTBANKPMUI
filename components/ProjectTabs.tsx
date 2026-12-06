@@ -2,9 +2,11 @@ import { appAlert, appConfirm } from '../tmpb/utils/appDialog';
 import React, { useState, useMemo, useEffect, useContext, useCallback, ChangeEvent, FormEvent, ReactElement, Fragment, useRef } from 'react';
 import { LocalizationContext, ThemeContext } from '../context';
 import { User, Project, ProjectRisk, ProjectStakeholder, getStakeholderStrategy, ProjectStatusUpdate, ProjectDelayReason, ProjectDocument, ProjectActivity, KanbanTask, ProgressUpdate, TranslationKey, KanbanStatus, ActionItem, WorkStatus, PlannedProgressType, ScheduleSnapshot, TaskPriority, WorkflowEntityType, RiskProbabilityImpactDefinitions, RiskLevelThresholdDefinition, DEFAULT_RISK_DEFINITIONS, StakeholderStrategies, DEFAULT_STAKEHOLDER_STRATEGIES, Calendar, ProjectApprovalRecord, ProjectContractPermissions, ProjectInvoicePermissions, ProjectContract, ProjectInvoice } from '../types';
-import { pickCalendar, getISODateString, calculateScheduleTreeAndProgress, formatDate, toPersianDigits, exportDashboardToLandscapePdf } from '../utils';
+import { pickCalendar, getISODateString, calculateScheduleTreeAndProgress, formatDate, formatDateTime, toPersianDigits, exportDashboardToLandscapePdf } from '../utils';
 import { ActivityDetailsModal, GanttChartModal, WBSModal, ProgressChartModal, KanbanTaskModal, KanbanHistoryModal, TabItemHistoryModal, ApprovalCommentModal, ActionModal, AgileProgressChartModal } from './Modals';
 import { ProgressBar } from './Indicators';
+import { SchedulePublishModal } from './SchedulePublishModal';
+import type { BackendSchedulePublication } from '../services/backend/planning';
 import { ProgressReportStatusButton, latestReportsByActivity } from './approvalStatus/ProgressReportStatus';
 import { MsProjectImportModal } from './MsProjectImportModal';
 import { MsProjectExportModal } from './MsProjectExportModal';
@@ -1258,7 +1260,10 @@ export const ProjectDocumentsTab = ({ documents, users, onEdit, onDelete, isRead
         })
         : React.createElement("tr", null, React.createElement("td", { colSpan: 9 + (hideApprovalStatus ? 0 : 1), style: { textAlign: 'center' } }, t('noDocuments')))))));
 };
-export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = false, currentUser, saveRef, onDirtyChange, onSavingChange }: {
+/** The backend sends the status as its name or its number. */
+const publicationStatusOf = (p: BackendSchedulePublication): 'Draft' | 'Published' | 'HasUnpublishedChanges' =>
+    p.status === 1 || p.status === 'Published' ? 'Published' : p.status === 2 || p.status === 'HasUnpublishedChanges' ? 'HasUnpublishedChanges' : 'Draft';
+export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = false, currentUser, saveRef, publishRef, onDirtyChange, onSavingChange, onPublishingChange }: {
     project: Project;
     users: User[];
     calendars: any[];
@@ -1269,6 +1274,9 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
     /** Tells the page whether the working copy holds edits that were not saved (so leaving the tab can warn). */
     onDirtyChange?: (dirty: boolean) => void;
     onSavingChange?: (saving: boolean) => void;
+    /** The toolbar's «ارسال» button asks this tab to publish the saved schedule (after saving what is unsaved and confirming). */
+    publishRef?: React.MutableRefObject<(() => Promise<boolean> | boolean) | null>;
+    onPublishingChange?: (publishing: boolean) => void;
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     // The working copy: every structural edit lives here until the toolbar's save sends them as one change set. `copy` is null until the
@@ -1276,6 +1284,9 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
     const [copy, setCopy] = useState<WorkingCopy | null>(null);
     const [loadFailure, setLoadFailure] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const [publication, setPublication] = useState<BackendSchedulePublication | null>(null);
+    const [publishPreview, setPublishPreview] = useState<BackendSchedulePublication | null>(null);
+    const [publishing, setPublishing] = useState(false);
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({ "project-root": true });
     const [selectedWbsLevel, setSelectedWbsLevel] = useState<number>(1);
     const [ganttModalOpen, setGanttModalOpen] = useState(false);
@@ -1445,6 +1456,14 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         });
         setDetailsModalActivity(null);
     };
+    const loadPublication = useCallback(async (): Promise<BackendSchedulePublication | null> => {
+        const loaded = await registers.loadSchedulePublication(projectRef.current.id);
+        if (loaded.ok && loaded.publication) {
+            setPublication(loaded.publication);
+            return loaded.publication;
+        }
+        return null;
+    }, [registers]);
     // The toolbar's save: everything changed since the plan was read goes to the backend as ONE change set. It is saved directly (only the project's
     // owner and manager may; the backend refuses anyone else) - the schedule never goes through the approval workflow.
     // Nothing changed: nothing is sent.
@@ -1476,11 +1495,49 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         setCopy(createWorkingCopy(result.plan));
         const unchanged = result.outcome === 0 || result.outcome === 'Unchanged';
         void appAlert(unchanged ? 'تغییری برای ذخیره وجود نداشت.' : 'تغییرات زمان‌بندی پروژه با موفقیت ذخیره شد.');
+        void loadPublication();
         return true;
-    }, [registers, saving, language, loadPlan]);
+    }, [registers, saving, language, loadPlan, loadPublication]);
     if (saveRef)
         saveRef.current = saveSchedule;
     useEffect(() => () => { if (saveRef) saveRef.current = null; }, [saveRef]);
+    // ---- publishing («ارسال»): the saved (draft) schedule is handed to the people responsible. Not an approval: nothing here starts a workflow.
+    useEffect(() => { void loadPublication(); }, [project.id, loadPublication]);
+    useEffect(() => { onPublishingChange?.(publishing); }, [publishing, onPublishingChange]);
+    const requestPublish = useCallback(async (): Promise<boolean> => {
+        if (publishing)
+            return false;
+        // Unsaved edits are never sent half-way: they are saved first (or the sending is dropped).
+        if (copyRef.current && isWorkingCopyDirty(copyRef.current)) {
+            if (!await appConfirm('تغییرات ذخیره‌نشده‌ای در برنامه زمان‌بندی وجود دارد. برای ارسال، ابتدا باید ذخیره شوند. اکنون ذخیره شود؟'))
+                return false;
+            if (!await saveSchedule())
+                return false;
+        }
+        const current = await loadPublication();
+        if (!current) {
+            void appAlert('وضعیت ارسال برنامه زمان‌بندی دریافت نشد. دوباره تلاش کنید.');
+            return false;
+        }
+        setPublishPreview(current);
+        return true;
+    }, [publishing, saveSchedule, loadPublication]);
+    const confirmPublish = async () => {
+        setPublishing(true);
+        const outcome = await registers.publishSchedule(projectRef.current.id);
+        setPublishing(false);
+        if (!outcome.ok) {
+            void appAlert(outcome.message || 'ارسال برنامه زمان‌بندی انجام نشد.');
+            return;
+        }
+        setPublishPreview(null);
+        if (outcome.publication)
+            setPublication(outcome.publication);
+        void appAlert('برنامه زمان‌بندی با موفقیت ارسال شد و فعالیت‌ها در کارتابل وظایف مسئولین قرار گرفتند.');
+    };
+    if (publishRef)
+        publishRef.current = requestPublish;
+    useEffect(() => () => { if (publishRef) publishRef.current = null; }, [publishRef]);
     const reloadDiscarding = async () => {
         if (dirtyCopy && !await appConfirm('تغییرات ذخیره‌نشده‌ی شما کنار گذاشته می‌شود و آخرین نسخه‌ی زمان‌بندی بارگذاری می‌شود. ادامه می‌دهید؟'))
             return;
@@ -1603,11 +1660,16 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
             loadFailure, " ", React.createElement("button", { type: "button", className: "action-button", onClick: () => void loadPlan() }, language === 'fa' ? 'تلاش دوباره' : 'Retry')) : null,
         recalculated?.error ? React.createElement("div", { key: "calc", className: "info-banner", role: "alert", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' } },
             language === 'fa' ? 'با تغییرات فعلی، زمان‌بندی قابل محاسبه نیست (مثلاً وابستگی حلقوی). پیش از ذخیره اصلاح کنید.' : recalculated.error) : null,
+        publication ? React.createElement("div", { key: "publication", className: "info-banner", role: "status", "data-testid": "schedule-publication-status", style: { margin: '0 0 1rem', padding: '0.6rem 1rem', borderRadius: '10px', display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', ...(publicationStatusOf(publication) === 'HasUnpublishedChanges' ? { background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e' } : publicationStatusOf(publication) === 'Published' ? { background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534' } : { background: '#f1f5f9', border: '1px solid #cbd5e1', color: '#334155' }) } },
+            React.createElement("strong", null, publicationStatusOf(publication) === 'Draft' ? 'وضعیت برنامه: پیش‌نویس' : publicationStatusOf(publication) === 'Published' ? 'وضعیت برنامه: ارسال‌شده' : 'وضعیت برنامه: دارای تغییرات ارسال‌نشده'),
+            publicationStatusOf(publication) === 'HasUnpublishedChanges' ? React.createElement("span", null, 'تغییرات برنامه زمان‌بندی ذخیره شده‌اند، اما هنوز برای مسئولین فعالیت‌ها ارسال نشده‌اند.') : null,
+            publicationStatusOf(publication) === 'Draft' ? React.createElement("span", null, 'این برنامه هنوز برای مسئولین فعالیت‌ها ارسال نشده است.') : null,
+            publication.publishedAtUtc ? React.createElement("span", null, `آخرین ارسال: ${formatDateTime(publication.publishedAtUtc, 'fa')}`) : null) : null,
         dirtyCopy ? React.createElement("div", { key: "dirty", className: "info-banner", role: "status", style: { margin: '0 0 1rem', padding: '0.5rem 1rem', borderRadius: '10px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' } },
             React.createElement("span", null, 'تغییرات زمان‌بندی هنوز ذخیره نشده است؛ با دکمه‌ی ذخیره‌ی بالای صفحه ذخیره کنید.'),
             React.createElement("button", { type: "button", className: "action-button", onClick: () => void reloadDiscarding() }, 'کنار گذاشتن تغییرات')) : null,
     ];
-    return (React.createElement("div", null, ...banners, activityForModal && React.createElement(ActivityDetailsModal, {
+    return (React.createElement("div", null, ...banners, publishPreview && React.createElement(SchedulePublishModal, { publication: publishPreview, busy: publishing, onConfirm: () => void confirmPublish(), onClose: () => setPublishPreview(null) }), activityForModal && React.createElement(ActivityDetailsModal, {
         activity: activityForModal,
         allActivities: flatProcessedSchedule,
         onSave: handleSaveActivityDetails,
