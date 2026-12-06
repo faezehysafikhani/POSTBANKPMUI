@@ -44,6 +44,8 @@ export interface ProjectOutcome extends Outcome {
   project?: Project;
   /** The backend decided the request at once because no approval chain applies to it (nobody was asked to approve). */
   appliedAtOnce?: boolean;
+  /** After changing an approved charter: nothing changed (Unchanged), it was recorded at once (Applied), or it is with the approvers (PendingApproval). */
+  charterUpdate?: 'Unchanged' | 'Applied' | 'PendingApproval';
 }
 
 interface ProjectsState extends PlanningOps, ContractOps {
@@ -952,7 +954,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
         }
       }
 
-      return finish(project.id, project, submit);
+      const done = await finish(project.id, project, submit);
+      return updated.value?.charterUpdate ? { ...done, charterUpdate: updated.value.charterUpdate } : done;
     },
 
     saveCharter: async (project, submit) => {
@@ -984,7 +987,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
         }
       }
 
-      return finish(project.id, project, submit, false);
+      const done = await finish(project.id, project, submit, false);
+      return updated.value?.charterUpdate ? { ...done, charterUpdate: updated.value.charterUpdate } : done;
     },
 
     saveTeam: async (projectId, memberIds) => {

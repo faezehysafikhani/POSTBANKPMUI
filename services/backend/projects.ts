@@ -27,6 +27,27 @@ export interface BackendProject {
   description: string | null;
   charter: string | null;
   createdAtUtc: string;
+  /** Only on the answer to an update of an approved charter: what the update did. */
+  charterUpdate?: 'Unchanged' | 'Applied' | 'PendingApproval' | null;
+}
+
+/** One field that differs between the official charter and a proposed version (ids for people, units and calendars). */
+export interface BackendCharterChange { field: string; oldValue: string | null; newValue: string | null }
+
+export interface BackendCharterRevision {
+  id: string;
+  versionNumber: number;
+  /** Pending, Applied, Rejected, Withdrawn or Failed. */
+  status: string;
+  usedWorkflow: boolean;
+  submittedByUserId: string | null;
+  submittedAtUtc: string;
+  decisionComment: string | null;
+  decidedByUserId: string | null;
+  decidedAtUtc: string | null;
+  decisionStepOrder: number | null;
+  changes: BackendCharterChange[];
+  proposed: Record<string, string | number | null>;
 }
 
 export interface BackendProjectMember {
@@ -70,6 +91,8 @@ export const projects = {
   /** «تصمیم ۴»: how many projects use a work calendar, and how many of them are approved. */
   calendarUsage: (calendarId: string) =>
     api.get<{ calendarId: string; projects: number; approvedProjects: number }>(`/api/project-management/projects/calendar-usage?calendarId=${encodeURIComponent(calendarId)}`),
+  /** Every version of the charter proposed after its first approval (newest first), with what each changes against the official charter. */
+  charterRevisions: (id: string) => api.get<{ projectId: string; revisions: BackendCharterRevision[] }>(`/api/project-management/projects/${id}/charter-revisions`),
   syncApproval: (id: string) => api.post<BackendProject>(`/api/project-management/projects/${id}/approval/sync`),
   archive: (id: string) => api.post<void>(`/api/project-management/projects/${id}/archive`),
   remove: (id: string) => api.delete<void>(`/api/project-management/projects/${id}`)

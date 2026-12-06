@@ -28,6 +28,10 @@ import { OrgChartModal, ProjectHistoryModal, ActionHistoryModal, RiskModal, Stak
 import type { SaveMode } from '../components/Modals';
 import { ProjectTeamTab, ProjectRisksTab, ProjectStakeholdersTab, ProjectStatusTab, ProjectDelayReasonsTab, ProjectDocumentsTab, ProjectScheduleTab, ProjectKanbanTab, ProjectActionsTab, ProjectSettingsTab, ProjectSprintsTab, ProjectContractsTab, ProjectInvoicesTab } from '../components/ProjectTabs';
 import { ProjectCharterForm } from '../components/Forms';
+import { CharterChangeBanner } from '../components/CharterChangeBanner';
+import { latestCharterNotice, projectFieldsOfProposed } from '../services/charterRevisions';
+import { projects as projectsApi } from '../services/backend/projects';
+import type { BackendCharterRevision } from '../services/backend/projects';
 import type { SettingsDraft } from '../components/ProjectSettingsTab';
 import { isProjectOperational, isTabLocked, LOCKED_TAB_MESSAGE } from '../services/projectReadiness';
 import { PerformanceIndicator, ProgressBar } from '../components/Indicators';
@@ -82,7 +86,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     /** Print / PDF of the form: shown in the toolbar under the tabs. */
     outputActions?: React.ReactNode,
     /** The charter tab's own save: only the charter goes to the backend (see App.handleSaveCharter). */
-    onSaveCharter?: (project: Project, mode: 'draft' | 'sent') => Promise<{ ok: boolean; project?: Project }>,
+    onSaveCharter?: (project: Project, mode: 'draft' | 'sent') => Promise<{ ok: boolean; project?: Project; charterUpdate?: 'Unchanged' | 'Applied' | 'PendingApproval' }>,
     projectType: ProjectType;
     users: User[];
     onNavigate: (page: string, context?: any) => void;
@@ -175,6 +179,22 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     }, []);
     const saveInProgress = useRef(false);
     const [savingCharter, setSavingCharter] = useState(false);
+    // The versions of the charter proposed after its first approval (one request when the charter tab is open): the banner, the status button and
+    // the comparison read them. The official charter is the project's own; a proposal never replaces it before its final approval.
+    const [charterRevisions, setCharterRevisions] = useState<BackendCharterRevision[]>([]);
+    const directoryForCharter = useDirectory();
+    const loadCharterRevisions = useCallback(async () => {
+        if (!projectData.id || projectData.approvalStatus !== 'Approved') {
+            setCharterRevisions([]);
+            return;
+        }
+        const loaded = await projectsApi.charterRevisions(projectData.id);
+        if (loaded.ok && loaded.value)
+            setCharterRevisions(loaded.value.revisions);
+    }, [projectData.id, projectData.approvalStatus]);
+    useEffect(() => { if (activeTab === 'charter') void loadCharterRevisions(); }, [activeTab, loadCharterRevisions]);
+    const charterNotice = latestCharterNotice(charterRevisions);
+    const charterChangePending = charterNotice?.status === 'Pending';
     const [savingTeam, setSavingTeam] = useState(false);
     const fa0 = language === 'fa';
     const { can: canDo } = useAuth();
@@ -258,8 +278,18 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             if (!projectData.id && mode === 'draft')
                 project.approvalStatus = 'Draft';
             const result = await onSaveCharter(project, mode);
-            if (result.project?.id)
+            if (result.project?.id) {
                 adoptSaved(result.project, project);
+                // A change to an approved charter that went to the approvers: the form shows the OFFICIAL charter again (the proposal is
+                // read from the banner), so what is on screen is never mistaken for what is in force.
+                if (result.charterUpdate === 'PendingApproval') {
+                    setProjectData(prev => ({ ...prev, ...charterOf(result.project!) }));
+                    if (baseline.current)
+                        baseline.current = { ...baseline.current, charter: charterOf(result.project) };
+                }
+            }
+            if (result.ok && result.project?.approvalStatus === 'Approved')
+                void loadCharterRevisions();
             return result.ok;
         }
         catch {
@@ -659,6 +689,19 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         !(access.enabled && access.ready) || permissions.some(permission => access.can(permission));
     // The approval state decides what can be done (the same rules the backend enforces).
     const isPendingApproval = projectData.approvalStatus === 'Pending Approval';
+    const charterPersonName = (id: string | null) => {
+        const person = id ? users.find(u => String(u.id) === id) : undefined;
+        return person ? (person.name || person.username) : undefined;
+    };
+    const charterLookups = {
+        userName: (id: string) => charterPersonName(id),
+        unitName: (id: string) => directoryForCharter.unitPathById.get(id),
+        calendarName: (id: string) => calendars.find(c => String(c.id) === id)?.name
+    };
+    // A refused version goes back into the form to be corrected and sent again (the refused one stays as history).
+    const useRejectedVersion = (revision: BackendCharterRevision) => {
+        setProjectData(prev => ({ ...prev, ...projectFieldsOfProposed(revision.proposed, directoryForCharter.unitPathById) }));
+    };
     const approvalNotice = isPendingApproval
         ? React.createElement("div", { className: "info-banner", role: "status", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: 'var(--secondary-color)', border: '1px solid var(--border-color)' } },
             language === 'fa' ? 'منشور این پروژه در انتظار تأیید است و تا پایان بررسی قابل ویرایش نیست.' : 'The charter is waiting for approval and cannot be edited until it is decided.')
@@ -706,7 +749,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         switch (activeTab) {
             case 'charter':
                 // The backend refuses charter edits while the charter is with the approvers (project.pending_approval).
-                return React.createElement(Fragment, null, approvalNotice, React.createElement(ProjectCharterForm, { projectData: projectData, setProjectData: setProjectData, users: users, calendars: calendars, owningUnits: owningUnits, projectStatuses: projectStatuses, currentUser: currentUser, isReadOnly: !mayIn('Projects.Edit') || isPendingApproval, isEditing: isEditing, onAutoFill: (data: Partial<Project>) => { setProjectData(data); if (baseline.current) baseline.current = { ...baseline.current, charter: { ...baseline.current.charter, owningUnit: data.owningUnit } }; } }));
+                return React.createElement(Fragment, null, approvalNotice, charterNotice && projectData.id ? React.createElement(CharterChangeBanner, { projectId: projectData.id, projectName: projectData.name || '', revision: charterNotice, lookups: charterLookups, personName: charterPersonName, onUseInForm: useRejectedVersion }) : null, React.createElement(ProjectCharterForm, { projectData: projectData, setProjectData: setProjectData, users: users, calendars: calendars, owningUnits: owningUnits, projectStatuses: projectStatuses, currentUser: currentUser, isReadOnly: !mayIn('Projects.Edit') || isPendingApproval || charterChangePending, isEditing: isEditing, onAutoFill: (data: Partial<Project>) => { setProjectData(data); if (baseline.current) baseline.current = { ...baseline.current, charter: { ...baseline.current.charter, owningUnit: data.owningUnit } }; } }));
             case 'team':
                 return React.createElement(Fragment, null, !projectData.id ? React.createElement("div", { className: "info-banner", role: "status", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: 'var(--secondary-color)', border: '1px solid var(--border-color)' } },
                     fa0 ? 'پروژه هنوز ذخیره نشده است: انتخاب‌های شما در همین صفحه نگه داشته می‌شود و پس از ذخیره‌ی پیش‌نویس منشور، با دکمه‌ی ذخیره‌ی همین تب ذخیره می‌شود.' : 'The project is not saved yet: your selection is kept on this page and saved with this tab\'s Save once the charter exists.') : null, React.createElement(ProjectTeamTab, {
@@ -989,6 +1032,9 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     // «وضعیت تأیید»: only for an element of this tab that really has an approval request, and still usable while the element is locked.
     const approvalStatusContext = (() => {
         if (!projectData.id || isTabLocked(activeTab, operational)) return null;
+        // A change proposed after the first approval has its own approval (and history); otherwise the charter's own first approval.
+        if (activeTab === 'charter' && charterNotice?.usedWorkflow)
+            return { projectId: projectData.id, subjectType: 'ProjectCharterChange', subjectId: charterNotice.id, subjectTitle: `تغییرات منشور پروژه ${projectData.name}` };
         if (activeTab === 'charter' && ['Pending Approval', 'Approved', 'Rejected'].includes(projectData.approvalStatus))
             return { projectId: projectData.id, subjectType: 'Project', subjectId: projectData.id, subjectTitle: `منشور پروژه ${projectData.name}` };
         return null;
@@ -1022,7 +1068,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         }
         // Save / send: only this tab's own operation.
         const own: ToolbarAction[] = [];
-        if (activeTab === 'charter' && isPMOrOwnerOrAdmin && !isPendingApproval) {
+        if (activeTab === 'charter' && isPMOrOwnerOrAdmin && !isPendingApproval && !charterChangePending) {
             // A new project is created under the global right to create projects; an existing one under the project's own edit / submit rights.
             if (hasId ? mayIn('Projects.Edit') : canDo('Projects.Create'))
                 own.push({ key: 'save', kind: 'save', icon: 'save', title: isEditing ? t('updateProject') : t('saveInformation'), onClick: () => void saveCharter('draft'), busy: savingCharter });

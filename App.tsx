@@ -345,16 +345,12 @@ const AppContent = () => {
             setInfoModal({ title: t('error'), message: projectFailureMessage(outcome) });
             return;
         }
-        // «تصمیم ۲»: changing the manager, dates, cost, goal or requirements of an approved charter sends it for approval again.
-        const before = projects.find(p => p.id === project.id);
-        if (mode !== 'sent' && before?.approvalStatus === 'Approved' && outcome.project?.approvalStatus === 'Pending Approval') {
-            // This one changes what the user should expect next, so it stays a dialog they confirm.
-            setInfoModal({
-                title: t('updateProject'),
-                message: language === 'fa'
-                    ? 'تغییرات ذخیره شد. چون مدیر، تاریخ‌ها، هزینه، هدف یا نیازمندی‌های منشور تغییر کرد، منشور دوباره برای تأیید ارسال شد. پروژه در این مدت فعال می‌ماند.'
-                    : 'Saved. The manager, dates, cost, goal or requirements changed, so the charter was sent for approval again. The project stays active meanwhile.'
-            });
+        // A change to an approved charter: the backend decides by the project's CURRENT approval chain - nothing changed, recorded at once, or with the approvers.
+        if (mode !== 'sent' && outcome.charterUpdate === 'Unchanged') {
+            notifySuccess('تغییری برای ذخیره وجود نداشت.');
+        }
+        else if (mode !== 'sent' && outcome.charterUpdate === 'PendingApproval') {
+            setInfoModal({ title: t('updateProject'), message: 'تغییرات جدید منشور پروژه در انتظار تأیید است. تا زمان تأیید نهایی، آخرین نسخه تأییدشده منشور معتبر خواهد بود.' });
         }
         else if (mode === 'sent') {
             notifySuccess(outcome.project?.approvalStatus === 'Approved'
@@ -373,7 +369,7 @@ const AppContent = () => {
      * draft (a new project then holds its real id and the page's context is updated so a reload opens that draft), and goes back to the
      * portfolio only after a send, as before.
      */
-    const handleSaveCharter = async (project: Project, mode: 'draft' | 'sent'): Promise<{ ok: boolean; project?: Project }> => {
+    const handleSaveCharter = async (project: Project, mode: 'draft' | 'sent'): Promise<{ ok: boolean; project?: Project; charterUpdate?: 'Unchanged' | 'Applied' | 'PendingApproval' }> => {
         const wasNew = !project.id;
         const before = projects.find(p => p.id === project.id);
         const outcome = await projectsState.saveCharter(project, mode === 'sent');
@@ -391,18 +387,16 @@ const AppContent = () => {
                 : t('projectSubmittedForApproval'));
             handleNavigate('portfolio');
         }
-        else if (before?.approvalStatus === 'Approved' && outcome.project?.approvalStatus === 'Pending Approval') {
-            setInfoModal({
-                title: t('updateProject'),
-                message: language === 'fa'
-                    ? 'تغییرات ذخیره شد. چون مدیر، تاریخ‌ها، هزینه، هدف یا نیازمندی‌های منشور تغییر کرد، منشور دوباره برای تأیید ارسال شد. پروژه در این مدت فعال می‌ماند.'
-                    : 'Saved. The manager, dates, cost, goal or requirements changed, so the charter was sent for approval again. The project stays active meanwhile.'
-            });
+        else if (outcome.charterUpdate === 'Unchanged') {
+            notifySuccess('تغییری برای ذخیره وجود نداشت.');
+        }
+        else if (outcome.charterUpdate === 'PendingApproval') {
+            setInfoModal({ title: t('updateProject'), message: 'تغییرات جدید منشور پروژه در انتظار تأیید است. تا زمان تأیید نهایی، آخرین نسخه تأییدشده منشور معتبر خواهد بود.' });
         }
         else {
             notifySuccess(wasNew ? t('projectSavedAsDraft') : t('projectUpdatedSuccess'));
         }
-        return { ok: true, project: outcome.project };
+        return { ok: true, project: outcome.project, charterUpdate: outcome.charterUpdate };
     };
     /** The AI assistant hands back a whole project: its other parts stay as they were, what it added to the registers is saved on the backend. */
     const handleAssistantProjectUpdate = (updatedProject: Project) => {

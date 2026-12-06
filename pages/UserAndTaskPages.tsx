@@ -12,6 +12,7 @@ import { approvals } from '../services/backend/registers';
 import { approvalCenterItemsApi, BackendApprovalCenterItem, BackendApprovalCenterItems } from '../services/backend/approvalStatus';
 import { ProgressReportStatusButton } from '../components/approvalStatus/ProgressReportStatus';
 import { ActivityStatusBadge } from '../components/ActivityStatusBadge';
+import { CharterCompareButton } from '../components/CharterChangeBanner';
 import { taskCenterApi, BackendTaskCenterReport, BackendTaskCenter, toEnrichedActivity, toEnrichedTask, toRowAction, uiResponseStatusOf } from '../services/backend/taskCenter';
 import { agile, waterfall } from '../services/backend/planning';
 import { actionsApi } from '../services/backend/actions';
@@ -716,6 +717,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
     allProcessedActivities: Map<string, ProjectActivity>;
     setProjects: React.Dispatch<React.SetStateAction<Project[]>>;
 }): ReactElement => {
+    const directory = useDirectory();
     const { t, language } = useContext(LocalizationContext);
     const backIcon = language === 'fa' ? 'arrow_forward' : 'arrow_back';
     // Whose turn it is comes from the backend's workflow (a substitute's included); an administrator also sees every pending item.
@@ -767,6 +769,8 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         typeLabel: string;
         /** Set for a line of the approval list: it is decided by its own approval, with nothing else loaded. */
         instanceId?: string;
+        /** A refusal of this kind needs a reason (the backend refuses one without). */
+        reasonRequired?: boolean;
     } | null>(null);
     const [pendingTabItemHistory, setPendingTabItemHistory] = useState<{
         title: string;
@@ -1091,6 +1095,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         const KIND: Record<string, { type: ApprovalCenterItem['approvalType']; fa: string; en: string }> = {
             Project: { type: 'project', fa: 'پروژه / توجیه‌پذیری', en: 'Project / Feasibility' },
             ProjectSchedule: { type: 'schedule', fa: 'تغییرات زمان‌بندی', en: 'Schedule changes' },
+            ProjectCharterChange: { type: 'charter', fa: 'تغییرات منشور پروژه', en: 'Charter changes' },
             Risk: { type: 'risks', fa: 'ریسک‌ها', en: 'Risks' },
             Stakeholder: { type: 'stakeholders', fa: 'ذینفعان', en: 'Stakeholders' },
             ProgressUpdate: { type: 'status', fa: 'آخرین وضعیت', en: 'Status Updates' },
@@ -1415,7 +1420,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
     };
     const renderServerActions = (item: ApprovalCenterItem) => {
         const row = item.server!;
-        const review = (status: 'Approved' | 'Rejected') => setPendingTabItemReview({ projectId: row.projectId, tabId: item.approvalType, itemId: 0, status, title: item.description, typeLabel: item.typeLabel, instanceId: row.instanceId });
+        const review = (status: 'Approved' | 'Rejected') => setPendingTabItemReview({ projectId: row.projectId, tabId: item.approvalType, itemId: 0, status, title: item.description, typeLabel: item.typeLabel, instanceId: row.instanceId, reasonRequired: row.subjectType === 'ProjectCharterChange' || row.subjectType === 'ActivityProgress' });
         const decisions = row.canDecide ? React.createElement(Fragment, null,
             React.createElement("button", { onClick: () => review('Approved'), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')),
             React.createElement("button", { onClick: () => review('Rejected'), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject'))) : null;
@@ -1423,6 +1428,21 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             return React.createElement(Fragment, null,
                 React.createElement("button", { onClick: () => handleViewProject({ id: row.projectId, name: row.projectName, type: row.projectType } as Project), className: "action-icon view", title: t('viewProject') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "visibility")),
                 decisions);
+        }
+        if (row.subjectType === 'ProjectCharterChange') {
+            // An amendment of the approved charter: the approver compares the official charter with the proposed version (read on demand) and sees the
+            // approval's own status window; the project's other sections are not involved.
+            const personName = (id: string | null) => { const person = id ? users.find(u => String(u.id) === id) : undefined; return person ? (person.name || person.username) : undefined; };
+            const lookups = {
+                userName: (id: string) => personName(id),
+                unitName: (id: string) => directory.unitPathById.get(id),
+                calendarName: (id: string) => directory.calendars.find(c => String(c.id) === id)?.name
+            };
+            const context = { projectId: row.projectId, subjectType: 'ProjectCharterChange', subjectId: row.subjectId, subjectTitle: row.title,
+                details: [{ label: 'پروژه', value: row.projectName }] };
+            return React.createElement(Fragment, null,
+                React.createElement(CharterCompareButton, { projectId: row.projectId, projectName: row.projectName, revisionId: row.subjectId, lookups, personName }),
+                React.createElement(ApprovalStatusButton, { context, className: 'action-icon', compact: true }), decisions);
         }
         if (row.subjectType === 'ActivityProgress') {
             // The shared status window with the report's figures: official and proposed progress, the difference, the comment and the date.
@@ -1546,7 +1566,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
     })), pendingTabItemReview && (React.createElement(ApprovalCommentModal, {
         title: `${language === 'fa' ? 'ثبت نظر و علت' : 'Review & Reason'} (${pendingTabItemReview.status === 'Approved' ? (language === 'fa' ? 'تایید' : 'Approve') : (language === 'fa' ? 'عدم تایید' : 'Reject')}) - ${pendingTabItemReview.typeLabel}`,
         initialComment: '',
-        reasonRequired: pendingTabItemReview.tabId === 'waterfall',
+        reasonRequired: pendingTabItemReview.tabId === 'waterfall' || !!pendingTabItemReview.reasonRequired,
         status: pendingTabItemReview.status,
         onSave: (comment, overrideStatus) => {
             const finalStatus = overrideStatus || pendingTabItemReview.status;
