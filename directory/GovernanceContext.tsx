@@ -94,6 +94,8 @@ interface GovernanceState {
   updateProjectSettings: (projectId: string, patch: ProjectSettingsPatch) => Promise<ProjectOutcome & { workflow?: ProjectWorkflowView; weighting?: NonNullable<BackendProjectSettings['weighting']> }>;
 
   delegations: Delegation[];
+  /** Reads the signed-in user's hand-overs (one request): for a screen that shows them only when asked to. */
+  loadDelegations: () => Promise<void>;
   delegate: (type: Delegation['type'], itemId: string, projectId: string | undefined, delegateeId: string) => Promise<ProjectOutcome>;
   /** Ends a hand-over (and those made after it); resolves with whom the item goes back to. */
   endDelegation: (id: string) => Promise<ProjectOutcome & { restoreToUserId?: string }>;
@@ -421,6 +423,7 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
     },
 
     delegations,
+    loadDelegations,
     delegate: async (type, itemId, projectId, delegateeId) => {
       const made = await delegationApi.create(BackendDelegatedItemType[type], itemId, projectId ?? null, delegateeId);
       if (!made.ok) return fail(made.error?.message, made.error?.code);

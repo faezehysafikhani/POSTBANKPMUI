@@ -35,6 +35,8 @@ const POLICIES: { test: RegExp; ttl: number }[] = [
   // What waits for the user: shared while it is read, and dropped by every decision or submission (see DEPENDENCIES).
   { test: /^\/api\/workflow\/approval-center\/?$/, ttl: 15 * SECOND },
   { test: /\/approval-center\/items$/, ttl: 5 * SECOND },
+  // The task centre's whole list: one answer, kept a moment and dropped by every write that moves work (see DEPENDENCIES).
+  { test: /\/project-management\/task-center$/, ttl: 5 * SECOND },
   // Project data read in batches.
   { test: /\/(for-projects|for-subjects|pending-projects)$|\/projects\/progress$|\/schedule\/(plans|revisions\/summaries)$/, ttl: 30 * SECOND },
   { test: /^\/api\/(portfolio|project-management\/waterfall\/baselines)/, ttl: 30 * SECOND }
@@ -46,9 +48,9 @@ const POLICIES: { test: RegExp; ttl: number }[] = [
  */
 const DEPENDENCIES: { written: RegExp; drops: string[] }[] = [
   // Anything that moves a project's registers, plan, contracts or team can change the numbers on the menu and the portfolio.
-  { written: /\/project-management\/(risks|stakeholders|progress-updates|delay-reasons|documents|contracts|team|waterfall|tasks|kanban|sprints)/, drops: ['/task-center/count', '/portfolio/counts', '/projects/progress'] },
+  { written: /\/project-management\/(risks|stakeholders|progress-updates|delay-reasons|documents|contracts|team|waterfall|tasks|kanban|sprints)/, drops: ['/task-center', '/portfolio/counts', '/projects/progress'] },
   // A decision or a submission changes what waits for people (and an approved project becomes active: the dashboard's numbers).
-  { written: /\/workflow\//, drops: ['/approval-center', '/task-center/count', '/portfolio', '/for-subjects', '/for-projects', '/project-management/dashboard'] },
+  { written: /\/workflow\//, drops: ['/approval-center', '/task-center', '/portfolio', '/for-subjects', '/for-projects', '/project-management/dashboard'] },
   // What the dashboard counts and lists: projects, actions, who may see them (team, hand-overs, visibility switches).
   { written: /\/project-management\/(projects|team|delegations)|\/api\/actions|\/integrations\/project-governance|\/integrations\/project-workflow/, drops: ['/project-management/dashboard'] },
   // Submitting or deciding an item is a write under its own resource, and its approval history is a read of the workflow.

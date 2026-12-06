@@ -9,11 +9,15 @@ export interface MenuCounts {
   portfolio: number;
   /** The user's new or overdue work items. */
   taskCenter: number;
+  /** The task centre's own answer carries the number: put it on the menu without asking for it again. */
+  setTaskCenter: (count: number) => void;
+  /** The task centre page says it supplies the number itself while it is open; returns the function that gives that up. */
+  claimTaskCenter: () => () => void;
   /** Asks the backend for the numbers again (after something that may change them). */
   refresh: () => void;
 }
 
-const MenuCountsContext = React.createContext<MenuCounts>({ approvals: 0, portfolio: 0, taskCenter: 0, refresh: () => {} });
+const MenuCountsContext = React.createContext<MenuCounts>({ approvals: 0, portfolio: 0, taskCenter: 0, setTaskCenter: () => {}, claimTaskCenter: () => () => {}, refresh: () => {} });
 
 /**
  * The red numbers on the menu. Each comes from its own small backend call, asked for when a session starts and
@@ -31,6 +35,7 @@ export const MenuCountsProvider = ({ children }: { children: React.ReactNode }) 
   // answer, so asking again is cheap when nothing changed and exact when something did.
   const timer = React.useRef<ReturnType<typeof setTimeout>>();
   const generation = React.useRef(0);
+  const taskCenterClaims = React.useRef(0);
   const refresh = React.useCallback(() => {
     if (!session) return;
     if (timer.current) clearTimeout(timer.current);
@@ -39,7 +44,7 @@ export const MenuCountsProvider = ({ children }: { children: React.ReactNode }) 
       // Three separate requests: each number appears as soon as its own answer arrives. An answer that a newer round has overtaken is dropped.
       void menuCountsApi.approvals().then(r => { if (mine === generation.current && r.ok && r.value) setApprovals(r.value.count); });
       void menuCountsApi.portfolio().then(r => { if (mine === generation.current && r.ok && r.value) setPortfolio(r.value.overdueProjects); });
-      void menuCountsApi.taskCenter().then(r => { if (mine === generation.current && r.ok && r.value) setTaskCenter(r.value.count); });
+      if (taskCenterClaims.current === 0) void menuCountsApi.taskCenter().then(r => { if (mine === generation.current && r.ok && r.value) setTaskCenter(r.value.count); });
     }, 250);
   }, [session]);
 
@@ -54,7 +59,9 @@ export const MenuCountsProvider = ({ children }: { children: React.ReactNode }) 
     }
   }, [session, refresh]);
 
-  const value = React.useMemo(() => ({ approvals, portfolio, taskCenter, refresh }), [approvals, portfolio, taskCenter, refresh]);
+  const claimTaskCenter = React.useCallback(() => { taskCenterClaims.current++; return () => { taskCenterClaims.current--; }; }, []);
+  const setTaskCenterCount = React.useCallback((count: number) => setTaskCenter(count), []);
+  const value = React.useMemo(() => ({ approvals, portfolio, taskCenter, setTaskCenter: setTaskCenterCount, claimTaskCenter, refresh }), [approvals, portfolio, taskCenter, setTaskCenterCount, claimTaskCenter, refresh]);
   return React.createElement(MenuCountsContext.Provider, { value }, children);
 };
 

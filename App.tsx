@@ -40,13 +40,14 @@ const PAGES_WITH_OWN_DATA = new Set(['main', 'dashboard', 'portfolio', 'settings
 /** The pages that wait for the full project and action data with the processing screen. */
 /** The project edit pages work on one project: they read the project list and, tab by tab, the parts of that one project (see ProjectDetailsPage). */
 const PROJECT_EDIT_PAGES = new Set(['create_waterfall_details', 'create_agile_details']);
-const FULL_DATA_PAGES = new Set(['task_center']);
+// Pages that still read every project and action before they show (none: the task centre and the approval centre ask the backend for their own list).
+const FULL_DATA_PAGES = new Set<string>();
 /**
  * What a page needs of the directory (the people, the organisation chart, the work calendars). A page not listed needs all of it.
  * The dashboard needs the work calendars only; the portfolio needs nothing: its rows carry their unit's path and the person's label.
  * (The contexts that put unit names on projects and actions ask for the directory themselves when they are asked to load.)
  */
-const DIRECTORY_NEEDS: Record<string, 'calendars' | 'none'> = { dashboard: 'calendars', portfolio: 'none' };
+const DIRECTORY_NEEDS: Record<string, 'calendars' | 'none'> = { dashboard: 'calendars', portfolio: 'none', task_center: 'none' };
 /** Of those, the ones that use the approval chains / switches, and the ones that use the strategies or the knowledge library. */
 const GOVERNANCE_PAGES = new Set(['settings_profile']);
 const STRATEGY_PAGES = new Set(['strategy_management', 'define_strategies', 'knowledge_management', 'alignment_matrix']);
@@ -167,6 +168,11 @@ const AppContent = () => {
             governance.ensureProjectSettings(projectId ? String(projectId) : '');
             return;
         }
+        if (page === 'task_center') {
+            // The task centre asks for its own list in ONE request (TaskCenterPage). The people, projects and actions a form or a history
+            // window needs are read when that is opened, not for the list.
+            return;
+        }
         if (page === 'approval_center') {
             // The approval centre asks for its own list in ONE request (ApprovalCenterPage); only the kinds that list cannot describe yet
             // make it read a project's details or the actions, and it asks for those itself.
@@ -275,6 +281,9 @@ const AppContent = () => {
         if (targetPage === 'portfolio' || targetPage === 'dashboard') {
             if (targetPage === 'dashboard') invalidateReads('/api/project-management/dashboard/');
             setPageReadVersion(version => version + 1);
+        } else if (targetPage === 'task_center') {
+            // One list, one request: drop what was kept so the page asks again (and nothing else is read for it).
+            invalidateReads('/project-management/task-center');
         } else if (FULL_DATA_PAGES.has(targetPage)) {
             // These inboxes are assembled from the shared project, action and workflow reads.
             invalidateReads('/api/portfolio/projects', '/api/portfolio?type=Action', '/for-projects', '/for-subjects', '/schedule/plans', '/api/workflow/approval-center');
@@ -610,9 +619,12 @@ const AppContent = () => {
         if (!outcome.ok)
             setInfoModal({ title: t('error'), message: outcome.message || t('error') });
     };
+    // What a hand-over works on is read when the hand-over is made (the task centre does not read it), so these read the latest, not the render's copy.
+    const latestData = React.useRef({ projects, actions });
+    latestData.current = { projects, actions };
     /** Hands an activity / agile task to another person: the responsible is a field of the item on the backend. */
     const reassignItem = async (type: 'waterfall' | 'agile', itemId: string, projectId: string | undefined, userId: string) => {
-        const project = projects.find(p => p.id === projectId);
+        const project = latestData.current.projects.find(p => p.id === projectId);
         if (!project)
             return;
         const outcome = type === 'waterfall'
@@ -629,7 +641,7 @@ const AppContent = () => {
     };
     /** Hands an action to another person: the responsible is a field of the action on the backend. */
     const reassignAction = async (actionId: string, userId: string) => {
-        const action = actions.find(a => a.id === actionId);
+        const action = latestData.current.actions.find(a => a.id === actionId);
         if (!action)
             return;
         const outcome = await actionsState.saveAction({ ...action, responsibleUserId: userId });
@@ -716,7 +728,7 @@ const AppContent = () => {
             case 'delete_projects':
                 return <DeleteProjectsPage projects={projects} onDeleteProject={handleDeleteProject} onNavigate={handleNavigate}/>;
             case 'task_center':
-                return <TaskCenterPage projects={projects} actions={actions} users={users} currentUser={currentUser} progressUpdates={progressUpdates} calendars={calendars} onAddProgressUpdate={handleAddProgressUpdate} onAddKanbanStatusUpdate={handleAddKanbanStatusUpdate} onAddActionStatusUpdate={handleAddActionStatusUpdate} onUpdateRiskResponseStatus={handleUpdateRiskResponseStatus} onNavigate={handleNavigate} allProcessedActivities={allProcessedActivities} delegations={delegations} onDelegateTask={handleDelegateTask} onDeactivateDelegation={handleDeactivateDelegation}/>;
+                return <TaskCenterPage projects={projects} actions={actions} users={users} currentUser={currentUser} progressUpdates={progressUpdates} onNavigate={handleNavigate} delegations={delegations} onDelegateTask={handleDelegateTask} onDeactivateDelegation={handleDeactivateDelegation}/>;
             case 'approval_center':
                 return <ApprovalCenterPage progressUpdates={progressUpdates} projects={projects} actions={actions} users={users} currentUser={currentUser} setApprovalCommentModalState={setApprovalCommentModalState} onNavigate={handleNavigate} allProcessedActivities={allProcessedActivities} setProjects={setProjects}/>;
             case 'edit_calendar':

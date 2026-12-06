@@ -60,6 +60,18 @@ test('code: the approval centre asks for its list in ONE request and loads nothi
   assert.ok(app.includes("if (STRATEGY_PAGES.has(page)) strategyState.ensureLoaded();"), 'strategies only for the pages that show them');
 });
 
+test('code: the task centre asks for its list in ONE request and loads no project, action, user or delegation list on its own', () => {
+  const app = src('App.tsx');
+  assert.ok(!/FULL_DATA_PAGES = new Set\([^)]*task_center/.test(app), 'not a full-data page');
+  const page = src('pages/UserAndTaskPages.tsx');
+  const start = page.indexOf('const centreSequence');
+  const body = page.slice(start, page.indexOf('usePageDataOperation(\'page.task_center\''));
+  assert.ok(body.includes('taskCenterApi.list('), 'the page asks the task centre list');
+  assert.ok(!/ensureLoaded|ensureAll|loadDelegations|ensureProject|for-projects/.test(body), 'nothing else is read when the page opens');
+  assert.ok(page.includes('claimTaskCenter'), 'the menu number comes from the same answer, not a second request');
+  assert.ok(src('services/backend/taskCenter.ts').includes('/api/project-management/task-center'), 'one endpoint carries the list');
+});
+
 test('code: opening a tab does not read the approvals inbox; only a possible substitute does', () => {
   const page = src('pages/ProjectPages.tsx');
   const tabEffect = page.slice(page.indexOf('const sections: ProjectSection[] = TAB_SECTIONS'), page.indexOf('/** Runs a register change'));

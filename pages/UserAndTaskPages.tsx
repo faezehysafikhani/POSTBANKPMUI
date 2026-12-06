@@ -11,27 +11,32 @@ import { useProjects } from '../directory/ProjectsContext';
 import { useActions } from '../directory/ActionsContext';
 import { approvals } from '../services/backend/registers';
 import { approvalCenterItemsApi, BackendApprovalCenterItem, BackendApprovalCenterItems } from '../services/backend/approvalStatus';
+import { taskCenterApi, BackendTaskCenter, toEnrichedActivity, toEnrichedTask, toRowAction, uiResponseStatusOf } from '../services/backend/taskCenter';
+import { agile, waterfall } from '../services/backend/planning';
+import { actionsApi } from '../services/backend/actions';
+import { riskResponses } from '../services/backend/registers';
+import { backendTaskStatusOf } from '../services/backend/planningMappers';
+import { backendActionStatusOf } from '../services/backend/actionMappers';
+import { backendResponseStatusOf } from '../services/backend/registerMappers';
+import { persianText } from '../tmpb/utils/errorMessages';
+import { useAuth } from '../directory/AuthContext';
+import { useDirectory } from '../directory/DirectoryContext';
+import { useMenuCounts } from '../directory/MenuCountsContext';
 import { usePageDataOperation } from '../operations/usePageDataOperation';
 import type { RegisterKind } from '../services/backend/registers';
 import { ProgressBar } from '../components/Indicators';
 import { OwningUnitTreeSelect } from '../components/Forms';
 import type { EditUserForm, NewUserForm, Outcome } from '../directory/DirectoryContext';
-export const TaskCenterPage = ({ projects, actions, users, currentUser, progressUpdates, onAddProgressUpdate, onAddKanbanStatusUpdate, onAddActionStatusUpdate, onUpdateRiskResponseStatus, onNavigate, allProcessedActivities, delegations, onDelegateTask, onDeactivateDelegation }: {
+export const TaskCenterPage = ({ projects, actions, users, currentUser, progressUpdates, onNavigate, delegations, onDelegateTask, onDeactivateDelegation }: {
     projects: Project[];
     actions: ActionItem[];
     users: User[];
     currentUser: User;
     progressUpdates: ProgressUpdate[];
-    calendars: any[];
-    onAddProgressUpdate: (projectId: string, activityId: string, progress: number, submissionComment: string, documentName?: string) => void;
-    onAddKanbanStatusUpdate: (projectId: string, taskId: string, newStatus: KanbanStatus, comment: string) => void;
-    onAddActionStatusUpdate: (actionId: string, newStatus: WorkStatus, currentStatus: WorkStatus, comment: string) => void;
-    onUpdateRiskResponseStatus?: (projectId: string, riskId: string, newStatus: WorkStatus, comment: string) => void;
     onNavigate: (page: string) => void;
-    allProcessedActivities: Map<string, ProjectActivity>;
     delegations: Delegation[];
-    onDelegateTask: (type: 'waterfall' | 'agile' | 'action', itemId: string | number, projectId: string | undefined, delegateeId: string) => void;
-    onDeactivateDelegation: (delegationId: string) => void;
+    onDelegateTask: (type: 'waterfall' | 'agile' | 'action', itemId: string | number, projectId: string | undefined, delegateeId: string) => Promise<void> | void;
+    onDeactivateDelegation: (delegationId: string) => Promise<void> | void;
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     // Grouping & Filtering States
@@ -47,28 +52,10 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     // Waterfall state
     const [progressValues, setProgressValues] = useState<Record<string, number>>({});
     const [submissionModalTask, setSubmissionModalTask] = useState<EnrichedTask | null>(null);
-    const [historyModalInfo, setHistoryModalInfo] = useState<{
-        type: 'activity';
-        id: string;
-        projectId: string;
-    } | null>(null);
     // Agile state
     const [statusUpdateModalTask, setStatusUpdateModalTask] = useState<EnrichedKanbanTask | null>(null);
-    const [kanbanHistoryModalInfo, setKanbanHistoryModalInfo] = useState<{
-        taskId: string;
-        projectId: string;
-    } | null>(null);
     // Action state
     const [actionStatusUpdateModal, setActionStatusUpdateModal] = useState<ActionItem | null>(null);
-    const [actionHistoryModalId, setActionHistoryModalId] = useState<number | null>(null);
-    const [riskHistoryModalInfo, setRiskHistoryModalInfo] = useState<{
-        title: string;
-        typeLabel: string;
-        history?: any[];
-        submittedBy?: number;
-        isApproved?: boolean;
-        isRejected?: boolean;
-    } | null>(null);
     // Delegation state
     const [delegationModalTask, setDelegationModalTask] = useState<{
         type: 'waterfall' | 'agile' | 'action';
@@ -76,114 +63,36 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     } | null>(null);
     const [isMyDelegationsModalOpen, setIsMyDelegationsModalOpen] = useState<boolean>(false);
     const backIcon = language === 'fa' ? 'arrow_forward' : 'arrow_back';
-    const myWaterfallTasks = useMemo(() => {
-        const tasks: EnrichedTask[] = [];
-        projects
-            .filter(p => p.approvalStatus === 'Approved' && p.type === 'waterfall')
-            .forEach(p => {
-            if (p.schedule) {
-                const activityMap = new Map(p.schedule.map(a => [a.id, a]));
-                p.schedule.forEach(a => {
-                    const processedActivity = allProcessedActivities.get(a.id);
-                    if (a.assignedToId === currentUser.id && !processedActivity?.isParent) {
-                        const effectiveApproverId = a.approver1Id ?? p.projectManagerId ?? users.find(u => u.role === 'Admin')?.id ?? 1;
-                        const approver = users.find(u => String(u.id) === String(effectiveApproverId));
-                        const parent = a.parentId ? activityMap.get(a.parentId) : null;
-                        const existingUpdate = progressUpdates.find(up => up.projectId === p.id && up.activityId === a.id && up.status === 'Pending Approval');
-                        tasks.push({
-                            ...(processedActivity || a),
-                            projectName: p.name,
-                            projectId: p.id,
-                            parentActivityName: parent?.name || '-',
-                            approverName: approver?.username || 'N/A',
-                            submissionStatus: existingUpdate ? existingUpdate.status : 'Unsubmitted',
-                            reviewComment: existingUpdate?.reviewComment,
-                        });
-                    }
-                });
-            }
-        });
-        return tasks.reduce((acc, task) => {
-            const key = task.projectId;
-            if (!acc[key])
-                acc[key] = { name: task.projectName, tasks: [] };
-            acc[key].tasks.push(task);
-            return acc;
-        }, {} as Record<number, {
-            name: string;
-            tasks: EnrichedTask[];
-        }>);
-    }, [projects, currentUser.id, users, progressUpdates, allProcessedActivities]);
-    const myAgileTasks = useMemo(() => {
-        const tasks: EnrichedKanbanTask[] = [];
-        projects
-            .filter(p => p.approvalStatus === 'Approved' && p.type === 'agile')
-            .forEach(p => {
-            if (p.kanbanTasks) {
-                p.kanbanTasks.forEach(task => {
-                    if (task.assignedToId === currentUser.id) {
-                        const existingUpdate = progressUpdates.find(up => up.projectId === p.id && up.taskId === task.id && up.status === 'Pending Approval');
-                        const effectiveApproverId = task.approver1Id ?? p.projectManagerId ?? users.find(u => u.role === 'Admin')?.id ?? 1;
-                        const approver = users.find(u => String(u.id) === String(effectiveApproverId));
-                        tasks.push({
-                            ...task,
-                            projectName: p.name,
-                            projectId: p.id,
-                            approverName: approver?.username || 'N/A',
-                            submissionStatus: existingUpdate ? existingUpdate.status : 'Unsubmitted',
-                            reviewComment: existingUpdate?.reviewComment,
-                        });
-                    }
-                });
-            }
-        });
-        return tasks.reduce((acc, task) => {
-            const key = task.projectId;
-            if (!acc[key])
-                acc[key] = { name: task.projectName, tasks: [] };
-            acc[key].tasks.push(task);
-            return acc;
-        }, {} as Record<number, {
-            name: string;
-            tasks: EnrichedKanbanTask[];
-        }>);
-    }, [projects, currentUser.id, progressUpdates, users]);
-    const myActions = useMemo(() => {
-        return actions
-            .filter(a => a.responsibleUserId === currentUser.id)
-            .map(action => {
-            const isPending = progressUpdates.some(up => up.actionId === action.id && up.status === 'Pending Approval');
-            return { ...action, isPending };
-        });
-    }, [actions, currentUser.id, progressUpdates]);
-    // Approved risk response plans assigned to current user
-    const myRiskResponseActions = useMemo(() => {
-        if (!currentUser)
-            return [];
-        const list: {
-            risk: any;
-            project: Project;
-            isPending: boolean;
-        }[] = [];
-        projects.forEach(p => {
-            (p.risks || []).forEach(r => {
-                if (r.isApproved && !(r as any).isRejected && r.responsePlan) {
-                    const isAssigned = r.assignedTo && (r.assignedTo.trim().toLowerCase() === (currentUser.username || '').trim().toLowerCase() ||
-                        r.assignedTo.trim().toLowerCase() === (currentUser.name || '').trim().toLowerCase() ||
-                        String(r.assignedTo) === String(currentUser.id));
-                    if (isAssigned) {
-                        const isPending = r.verificationStatus === 'Pending Approval';
-                        list.push({
-                            risk: r,
-                            project: p,
-                            isPending
-                        });
-                    }
-                }
-            });
-        });
-        return list;
-    }, [projects, currentUser]);
+    // The whole task centre comes from ONE request: every row is complete (project, title, approver, dates, state), so nothing is asked per
+    // row, and the projects / actions / users the other screens read are not read for it. A form that needs more reads it when it is opened.
+    const { session } = useAuth();
+    const tenantId = session?.user.tenantId ?? '';
+    const menuCounts = useMenuCounts();
+    const registers = useProjects();
+    const actionsState = useActions();
+    const governance = useGovernance();
+    const directory = useDirectory();
+    const [centre, setCentre] = useState<{
+        data: BackendTaskCenter | null;
+        failed: boolean;
+    }>({ data: null, failed: false });
+    const centreSequence = useRef(0);
+    const loadCentre = async (refresh = false) => {
+        const sequence = ++centreSequence.current;
+        const result = await taskCenterApi.list(refresh);
+        if (sequence !== centreSequence.current)
+            return;
+        if (result.ok && result.value)
+            menuCounts.setTaskCenter(result.value.attentionCount);
+        setCentre(result.ok && result.value ? { data: result.value, failed: false } : { data: null, failed: true });
+    };
+    // While this page is open its own answer carries the menu's number, so the menu does not ask for it a second time.
+    useEffect(() => menuCounts.claimTaskCenter(), []);
+    useEffect(() => {
+        void loadCentre();
+        return () => { centreSequence.current++; };
+    }, [currentUser?.id]);
+    usePageDataOperation('page.task_center', !centre.data && !centre.failed, centre.failed ? (language === 'fa' ? 'دریافت کارتابل وظایف انجام نشد.' : 'The task centre could not be loaded.') : null);
     // Normalize all task types into a unified TaskCenterItem
     type TaskCenterItem = {
         id: string;
@@ -196,84 +105,43 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
         approverName: string;
         status: string;
         priority: string;
+        delegatedToMe: boolean;
         rawItem: any;
     };
     const allNormalizedTasks = useMemo(() => {
         const list: TaskCenterItem[] = [];
-        // Waterfall
-        Object.values(myWaterfallTasks).forEach(({ name: pName, tasks }) => {
-            tasks.forEach(t => {
+        const riskPrefix = language === 'fa' ? 'پاسخ ریسک: ' : 'Risk Response: ';
+        (centre.data?.items ?? []).forEach(item => {
+            const approverName = item.approverName ?? 'N/A';
+            const base = { id: item.id, projectId: item.projectId ?? undefined, startDate: item.startDate ?? undefined, endDate: item.endDate ?? undefined, delegatedToMe: item.delegatedToMe };
+            if (item.source === 'waterfall') {
+                list.push({ ...base, originalType: 'waterfall', title: item.title, projectName: item.projectName ?? '', approverName, status: item.isPending ? 'Pending Approval' : 'Unsubmitted', priority: 'Medium', rawItem: toEnrichedActivity(item) });
+            }
+            else if (item.source === 'agile') {
+                const row = toEnrichedTask(item);
+                list.push({ ...base, originalType: 'agile', title: item.title, projectName: item.projectName ?? '', approverName, status: item.isPending ? 'Pending Approval' : row.status, priority: row.priority || 'Medium', rawItem: row });
+            }
+            else if (item.source === 'action') {
+                const row = toRowAction(item, currentUser.id);
+                const projName = item.projectId ? (item.projectName || (language === 'fa' ? 'سایر' : 'Other')) : (language === 'fa' ? 'عمومی / اقدامات' : 'General / Actions');
+                list.push({ ...base, originalType: 'action', title: item.title, projectName: projName, approverName, status: item.isPending ? 'Pending Approval' : row.status, priority: 'Medium', rawItem: row });
+            }
+            else {
+                const status = uiResponseStatusOf(item.status);
                 list.push({
-                    id: `wf-${t.id}`,
-                    originalType: 'waterfall',
-                    title: t.name,
-                    projectName: pName,
-                    projectId: t.projectId,
-                    startDate: t.startDate,
-                    endDate: t.endDate,
-                    approverName: t.approverName || 'N/A',
-                    status: t.submissionStatus,
-                    priority: 'Medium',
-                    rawItem: t
+                    ...base,
+                    originalType: 'risk_response',
+                    title: `${riskPrefix}${item.title} (${language === 'fa' ? 'ریسک: ' : 'Risk: '}${item.description ?? ''})`,
+                    projectName: item.projectName ?? '',
+                    approverName,
+                    status: item.isPending ? 'Pending Approval' : status,
+                    priority: item.priority ?? 'Medium',
+                    rawItem: { id: item.subjectId, description: item.description, isRiskResponse: true, projectId: item.projectId, riskId: item.riskId ?? item.subjectId, isPending: item.isPending, title: `${riskPrefix}${item.title}`, status }
                 });
-            });
-        });
-        // Agile
-        Object.values(myAgileTasks).forEach(({ name: pName, tasks }) => {
-            tasks.forEach(t => {
-                list.push({
-                    id: `ag-${t.id}`,
-                    originalType: 'agile',
-                    title: t.description,
-                    projectName: pName,
-                    projectId: t.projectId,
-                    endDate: t.dueDate,
-                    approverName: t.approverName || 'N/A',
-                    status: t.submissionStatus === 'Unsubmitted' ? t.status : t.submissionStatus,
-                    priority: t.priority || 'Medium',
-                    rawItem: t
-                });
-            });
-        });
-        // Actions
-        myActions.forEach(a => {
-            const effectiveApproverId = a.approver1Id ?? a.responsibleUserId ?? (a.projectId ? projects.find(p => p.id === a.projectId)?.projectManagerId : null) ?? users.find(u => u.role === 'Admin')?.id ?? 1;
-            const approver = users.find(u => String(u.id) === String(effectiveApproverId));
-            const projName = a.projectId ? (projects.find(p => p.id === a.projectId)?.name || (language === 'fa' ? 'سایر' : 'Other')) : (language === 'fa' ? 'عمومی / اقدامات' : 'General / Actions');
-            list.push({
-                id: `act-${a.id}`,
-                originalType: 'action',
-                title: a.title,
-                projectName: projName,
-                projectId: a.projectId,
-                startDate: a.startDate,
-                endDate: a.endDate,
-                approverName: approver?.username || 'N/A',
-                status: a.isPending ? 'Pending Approval' : a.status,
-                priority: 'Medium',
-                rawItem: a
-            });
-        });
-        // Risk Response Actions (برنامه پاسخ ریسک)
-        myRiskResponseActions.forEach(({ risk: r, project: p, isPending }) => {
-            const effectiveApproverId = r.verificationApproverId ?? p.projectManagerId;
-            const approver = users.find(u => String(u.id) === String(effectiveApproverId));
-            list.push({
-                id: `risk-resp-${p.id}-${r.id}`,
-                originalType: 'risk_response',
-                title: `${language === 'fa' ? 'پاسخ ریسک: ' : 'Risk Response: '}${r.responsePlan} (${language === 'fa' ? 'ریسک: ' : 'Risk: '}${r.description})`,
-                projectName: p.name,
-                projectId: p.id,
-                startDate: p.startDate,
-                endDate: p.endDate,
-                approverName: approver ? (approver.name ? `${approver.name} (${approver.username})` : approver.username) : 'N/A',
-                status: isPending ? 'Pending Approval' : (r.responseStatus || 'Planning'),
-                priority: r.impact === 'High' ? 'High' : (r.impact === 'Low' ? 'Low' : 'Medium'),
-                rawItem: { ...r, isRiskResponse: true, projectId: p.id, riskId: r.id, isPending, title: `${language === 'fa' ? 'پاسخ ریسک: ' : 'Risk Response: '}${r.responsePlan}`, status: r.responseStatus || 'Planning' }
-            });
+            }
         });
         return list;
-    }, [myWaterfallTasks, myAgileTasks, myActions, myRiskResponseActions, projects, users, language]);
+    }, [centre.data, currentUser.id, language]);
     const availableProjects = useMemo(() => {
         const set = new Set<string>();
         allNormalizedTasks.forEach(t => {
@@ -448,13 +316,11 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     };
     useEffect(() => {
         const initialProgress: Record<string, number> = {};
-        Object.values(myWaterfallTasks).forEach(({ tasks }) => {
-            tasks.forEach(task => {
-                initialProgress[task.id] = task.actualProgress;
-            });
+        (centre.data?.items ?? []).filter(item => item.source === 'waterfall').forEach(item => {
+            initialProgress[item.subjectId] = item.progress ?? 0;
         });
         setProgressValues(initialProgress);
-    }, [myWaterfallTasks]);
+    }, [centre.data]);
     const handleProgressChange = (activityId: string, value: string) => {
         const numericValue = parseInt(value, 10);
         if (!isNaN(numericValue) && numericValue >= 0 && numericValue <= 100) {
@@ -464,44 +330,132 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
             setProgressValues(prev => ({ ...prev, [activityId]: 0 }));
         }
     };
+    // ---- changing one task: ONE write, then the list is read again once (and the menu's number comes with it). Nothing else is reloaded.
+    const afterChange = async (outcome: {
+        ok: boolean;
+        error?: { message?: string };
+    }, message: string) => {
+        if (outcome.ok)
+            await loadCentre(true);
+        void appAlert(outcome.ok ? message : (persianText(outcome.error?.message) || t('error')));
+    };
     const handleSubmitClick = (task: EnrichedTask) => {
-        const pending = progressUpdates.find(up => up.projectId === task.projectId && up.activityId === task.id && up.status === 'Pending Approval');
-        if (pending) {
+        if (task.submissionStatus === 'Pending Approval') {
             void appAlert(t('updateAlreadyPending'));
             return;
         }
         setSubmissionModalTask(task);
     };
-    const handleSaveSubmission = (submissionComment: string, documentName?: string) => {
-        if (submissionModalTask) {
-            onAddProgressUpdate(submissionModalTask.projectId, submissionModalTask.id, progressValues[submissionModalTask.id] || 0, submissionComment, documentName);
-            setSubmissionModalTask(null);
-        }
+    const handleSaveSubmission = async (submissionComment: string, documentName?: string) => {
+        if (!submissionModalTask)
+            return;
+        const task = submissionModalTask;
+        setSubmissionModalTask(null);
+        const sent = await waterfall.submitReport(tenantId, task.projectId, task.id, progressValues[task.id] || 0, submissionComment || null, documentName ?? null);
+        await afterChange(sent, t('progressUpdated'));
     };
     const handleAgileStatusChangeClick = (task: EnrichedKanbanTask) => {
-        const pending = progressUpdates.find(up => up.projectId === task.projectId && up.taskId === task.id && up.status === 'Pending Approval');
-        if (pending) {
+        if (task.submissionStatus === 'Pending Approval') {
             void appAlert(t('updateAlreadyPending'));
             return;
         }
         setStatusUpdateModalTask(task);
     };
-    const handleSaveAgileStatus = (taskId: string, newStatus: KanbanStatus, comment: string) => {
-        if (statusUpdateModalTask) {
-            onAddKanbanStatusUpdate(statusUpdateModalTask.projectId, taskId, newStatus, comment);
-            setStatusUpdateModalTask(null);
-        }
+    const handleSaveAgileStatus = async (taskId: string, newStatus: KanbanStatus, comment: string) => {
+        if (!statusUpdateModalTask)
+            return;
+        const task = statusUpdateModalTask;
+        setStatusUpdateModalTask(null);
+        const sent = await agile.requestStatus(tenantId, task.projectId, taskId, backendTaskStatusOf(newStatus), comment || null);
+        await afterChange(sent, t('progressUpdated'));
     };
-    const handleSaveActionStatus = (actionId: string, newStatus: WorkStatus, currentStatus: WorkStatus, comment: string) => {
-        if (actionStatusUpdateModal && (actionStatusUpdateModal as any).isRiskResponse) {
-            if (onUpdateRiskResponseStatus) {
-                onUpdateRiskResponseStatus((actionStatusUpdateModal as any).projectId, (actionStatusUpdateModal as any).riskId, newStatus, comment);
-            }
-            setActionStatusUpdateModal(null);
+    const handleSaveActionStatus = async (actionId: string, newStatus: WorkStatus, _currentStatus: WorkStatus, comment: string) => {
+        const target = actionStatusUpdateModal as any;
+        setActionStatusUpdateModal(null);
+        if (target?.isRiskResponse) {
+            const sent = await riskResponses.submit(tenantId, target.riskId, backendResponseStatusOf(newStatus), comment || null);
+            await afterChange(sent, language === 'fa' ? 'وضعیت اقدام با موفقیت ارسال شد.' : 'Response action status submitted successfully.');
             return;
         }
-        onAddActionStatusUpdate(actionId, newStatus, currentStatus, comment);
-        setActionStatusUpdateModal(null);
+        const sent = await actionsApi.requestStatus(tenantId, actionId, backendActionStatusOf(newStatus), comment || null);
+        const appliedAtOnce = sent.ok && sent.value?.approvalStatus === 2;
+        await afterChange(sent, appliedAtOnce
+            ? (language === 'fa'
+                ? 'برای این اقدام مرحله تاییدی تعریف نشده است؛ وضعیت جدید بدون تایید اعمال شد. در تنظیمات گردش کار پروژه، زنجیره «اقدامات» را تعریف کنید.'
+                : 'No approval chain applies to this action, so the new status was applied without approval. Define the "Actions" chain in the project workflow settings.')
+            : t('progressUpdated'));
+    };
+    // ---- details, only when the person asks for them (never while the rows are drawn)
+    const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+    const [detail, setDetail] = useState<{
+        kind: 'activity' | 'agile' | 'action' | 'risk';
+        id: string;
+        projectId?: string;
+        ready: boolean;
+        riskTitle?: string;
+    } | null>(null);
+    const openHistory = async (item: TaskCenterItem) => {
+        directory.ensureAll();
+        const projectId = item.rawItem.projectId as string | undefined;
+        const kind = item.originalType === 'waterfall' ? 'activity' : item.originalType === 'agile' ? 'agile' : item.originalType === 'risk_response' ? 'risk' : 'action';
+        const id = kind === 'risk' ? item.rawItem.riskId : item.rawItem.id;
+        setDetail({ kind, id, projectId, ready: false, riskTitle: item.title });
+        if (kind === 'action') {
+            actionsState.ensureLoaded();
+            return;
+        }
+        if (projectId) {
+            await registers.ensureProject(projectId);
+            await registers.ensureProjectSection(projectId, kind === 'risk' ? 'risks' : 'planning');
+        }
+        await tick();
+        setDetail(current => (current && current.id === id ? { ...current, ready: true } : current));
+    };
+    useEffect(() => {
+        if (detail?.kind === 'action' && !detail.ready && actionsState.loaded)
+            setDetail({ ...detail, ready: true });
+    }, [detail, actionsState.loaded]);
+    // What a hand-over changes is read where it lives, when it is made: the item's own project (or the actions), nothing else.
+    const prepareToHandOver = async (type: 'waterfall' | 'agile' | 'action', projectId?: string) => {
+        if (type === 'action') {
+            actionsState.ensureLoaded();
+            for (let waited = 0; waited < 300 && !actionsLoadedRef.current; waited++)
+                await new Promise<void>(resolve => setTimeout(resolve, 50));
+        }
+        else if (projectId) {
+            await registers.ensureProject(projectId);
+            await registers.ensureProjectSection(projectId, 'planning');
+        }
+        await tick();
+        await tick();
+    };
+    const actionsLoadedRef = useRef(false);
+    actionsLoadedRef.current = actionsState.loaded;
+    const handOver = async (type: 'waterfall' | 'agile' | 'action', itemId: string | number, projectId: string | undefined, delegateeId: string) => {
+        await prepareToHandOver(type, projectId);
+        await onDelegateTask(type, itemId, projectId, delegateeId);
+        await loadCentre(true);
+    };
+    const openMyDelegations = () => {
+        directory.ensureAll();
+        setIsMyDelegationsModalOpen(true);
+        void governance.loadDelegations();
+    };
+    // The names in the hand-over list come from the projects / actions they are about, read when the list is open and only if it names any.
+    useEffect(() => {
+        if (!isMyDelegationsModalOpen)
+            return;
+        if (delegations.some(d => d.projectId))
+            registers.ensureSummaries();
+        if (delegations.some(d => d.type === 'action'))
+            actionsState.ensureLoaded();
+    }, [isMyDelegationsModalOpen, delegations]);
+    const endHandOver = async (delegationId: string) => {
+        const delegation = delegations.find(d => d.id === delegationId);
+        if (delegation)
+            await prepareToHandOver(delegation.type, delegation.projectId);
+        await onDeactivateDelegation(delegationId);
+        await loadCentre(true);
     };
     const statusTranslations: Record<ProgressUpdateStatus | 'Unsubmitted', TranslationKey> = {
         'Unsubmitted': 'unsubmitted',
@@ -529,7 +483,7 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     };
     const renderSubgroupTable = (items: TaskCenterItem[]) => {
         return React.createElement("div", { className: "table-responsive" }, React.createElement("table", { className: "tab-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, t('activityDescription')), React.createElement("th", null, language === 'fa' ? 'نوع / بخش' : 'Type / Tab'), React.createElement("th", null, language === 'fa' ? 'پروژه' : 'Project'), React.createElement("th", null, t('startDate')), React.createElement("th", null, t('endDate')), React.createElement("th", null, t('approver')), React.createElement("th", null, t('status')), React.createElement("th", null, t('actions')))), React.createElement("tbody", null, items.map(item => {
-            const isDelegatee = delegations.some(d => d.isActive && d.type === item.originalType && String(d.itemId) === String(item.rawItem.id) && d.delegateeId === currentUser.id);
+            const isDelegatee = item.delegatedToMe;
             let typeLabel = '';
             if (item.originalType === 'waterfall')
                 typeLabel = language === 'fa' ? 'آبشاری' : 'Waterfall';
@@ -549,30 +503,13 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
             }), React.createElement("span", null, "%")), React.createElement("span", { className: `status-badge ${statusClasses[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'status-unsubmitted'}` }, t(statusTranslations[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'unsubmitted')))) : item.originalType === 'agile' ? (React.createElement("div", { className: "status-cell" }, React.createElement("span", { className: `status-badge ${statusClasses[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'status-unsubmitted'}` }, item.rawItem.submissionStatus === 'Unsubmitted' ? t(kanbanStatusTranslations[item.rawItem.status as KanbanStatus] || 'toDo') : t(statusTranslations[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'unsubmitted')))) : item.originalType === 'risk_response' ? (React.createElement("span", { className: `status-badge ${item.rawItem.isPending ? 'status-pending' : (item.rawItem.status === 'Completed' ? 'status-approved' : 'status-unsubmitted')}` }, item.rawItem.isPending ? (language === 'fa' ? 'در انتظار صحه گذاری' : 'Pending Verification') : t(workStatusTranslations[item.rawItem.status as WorkStatus] || 'planning'))) : (React.createElement("span", { className: `status-badge ${item.rawItem.isPending ? 'status-pending' : 'status-approved'}` }, item.rawItem.isPending ? t('pendingApproval') : t(workStatusTranslations[item.rawItem.status as WorkStatus] || 'planning')))), React.createElement("td", { className: "action-cell" },
             // History button
             React.createElement("button", {
-                onClick: () => {
-                    if (item.originalType === 'waterfall')
-                        setHistoryModalInfo({ type: 'activity', id: item.rawItem.id, projectId: item.rawItem.projectId });
-                    else if (item.originalType === 'agile')
-                        setKanbanHistoryModalInfo({ taskId: item.rawItem.id, projectId: item.rawItem.projectId });
-                    else if (item.originalType === 'risk_response') {
-                        setRiskHistoryModalInfo({
-                            title: item.title,
-                            typeLabel: language === 'fa' ? 'صحه گذاری اقدام پاسخ ریسک' : 'Risk Response Verification',
-                            history: item.rawItem.verificationHistory || item.rawItem.approvalHistory,
-                            submittedBy: item.rawItem.submittedBy,
-                            isApproved: item.rawItem.verificationStatus === 'Approved',
-                            isRejected: item.rawItem.verificationStatus === 'Rejected'
-                        });
-                    }
-                    else
-                        setActionHistoryModalId(item.rawItem.id);
-                },
+                onClick: () => void openHistory(item),
                 className: "action-icon history",
                 title: t('history')
             } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")),
             // Delegate button (for non-risk items)
             item.originalType !== 'risk_response' && React.createElement("button", {
-                onClick: () => setDelegationModalTask({ type: item.originalType as any, item: item.rawItem }),
+                onClick: () => { directory.ensureAll(); setDelegationModalTask({ type: item.originalType as any, item: item.rawItem }); },
                 className: "action-icon",
                 title: t('delegate'),
                 disabled: isDelegatee
@@ -606,46 +543,57 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
             } as React.HTMLAttributes<HTMLButtonElement>, t('changeStatusAction')))));
         }))));
     };
-    const noWaterfallTasks = Object.keys(myWaterfallTasks).length === 0;
-    const noAgileTasks = Object.keys(myAgileTasks).length === 0;
-    const noActions = myActions.length === 0;
+    // The risk's own record (read when its history is asked for) gives what the verification history window prints.
+    const riskHistoryModalInfo = useMemo(() => {
+        if (detail?.kind !== 'risk' || !detail.ready)
+            return null;
+        const risk = projects.find(p => p.id === detail.projectId)?.risks?.find(r => r.id === detail.id) as any;
+        return {
+            title: detail.riskTitle ?? '',
+            typeLabel: language === 'fa' ? 'صحه گذاری اقدام پاسخ ریسک' : 'Risk Response Verification',
+            history: risk?.verificationHistory || risk?.approvalHistory,
+            submittedBy: risk?.submittedBy,
+            isApproved: risk?.verificationStatus === 'Approved',
+            isRejected: risk?.verificationStatus === 'Rejected'
+        };
+    }, [detail, projects, language]);
     return (React.createElement("div", { className: "content-container" }, submissionModalTask && (React.createElement(TaskSubmissionModal, {
         task: submissionModalTask,
         progress: progressValues[submissionModalTask.id] || 0,
         onSave: handleSaveSubmission,
         onClose: () => setSubmissionModalTask(null)
-    })), historyModalInfo?.type === 'activity' && (React.createElement(ActivityHistoryModal, {
-        activityId: historyModalInfo.id,
-        projectId: historyModalInfo.projectId,
+    })), detail?.kind === 'activity' && detail.ready && (React.createElement(ActivityHistoryModal, {
+        activityId: detail.id,
+        projectId: detail.projectId ?? '',
         users: users,
         progressUpdates: progressUpdates,
-        onClose: () => setHistoryModalInfo(null)
+        onClose: () => setDetail(null)
     })), statusUpdateModalTask && (React.createElement(KanbanStatusUpdateModal, {
         isOpen: !!statusUpdateModalTask,
         onClose: () => setStatusUpdateModalTask(null),
         task: statusUpdateModalTask,
         onSubmit: handleSaveAgileStatus,
-    })), kanbanHistoryModalInfo && (React.createElement(KanbanHistoryModal, {
-        taskId: kanbanHistoryModalInfo.taskId,
-        projectId: kanbanHistoryModalInfo.projectId,
+    })), detail?.kind === 'agile' && detail.ready && (React.createElement(KanbanHistoryModal, {
+        taskId: detail.id,
+        projectId: detail.projectId ?? '',
         users: users,
         progressUpdates: progressUpdates,
         projects: projects,
-        onClose: () => setKanbanHistoryModalInfo(null)
+        onClose: () => setDetail(null)
     })), actionStatusUpdateModal && (React.createElement(ActionStatusUpdateModal, {
         isOpen: !!actionStatusUpdateModal,
         onClose: () => setActionStatusUpdateModal(null),
         action: actionStatusUpdateModal,
         onSubmit: handleSaveActionStatus,
-    })), actionHistoryModalId && (React.createElement(ActionHistoryModal, {
-        actionId: actionHistoryModalId,
+    })), detail?.kind === 'action' && detail.ready && (React.createElement(ActionHistoryModal, {
+        actionId: detail.id as any,
         users,
         progressUpdates,
         actions,
-        onClose: () => setActionHistoryModalId(null)
+        onClose: () => setDetail(null)
     })), riskHistoryModalInfo && (React.createElement(TabItemHistoryModal, {
         isOpen: !!riskHistoryModalInfo,
-        onClose: () => setRiskHistoryModalInfo(null),
+        onClose: () => setDetail(null),
         item: riskHistoryModalInfo,
         users: users
     })), delegationModalTask && (React.createElement(DelegationModal, {
@@ -660,8 +608,8 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
         currentUserId: currentUser.id,
         onSave: (delegateeId: string) => {
             const { type, item } = delegationModalTask;
-            onDelegateTask(type, item.id, item.projectId, delegateeId);
             setDelegationModalTask(null);
+            void handOver(type, item.id, item.projectId, delegateeId);
         }
     })), isMyDelegationsModalOpen && (React.createElement(MyDelegationsModal, {
         isOpen: isMyDelegationsModalOpen,
@@ -670,7 +618,7 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
         projects: projects,
         actions: actions,
         users: users,
-        onDeactivate: onDeactivateDelegation
+        onDeactivate: endHandOver
     })),
     // PAGE HEADER WITH TOOLBAR
     React.createElement("div", { className: "page-header" }, React.createElement("h2", null, t('myTasks')), React.createElement("div", { className: "page-header-actions" }, React.createElement("button", {
@@ -687,7 +635,7 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
         "aria-label": language === 'fa' ? 'گروه‌بندی' : 'Grouping',
         "aria-expanded": isGroupingOpen,
         onClick: () => setIsGroupingOpen(!isGroupingOpen)
-    }, React.createElement("span", { className: "material-symbols-outlined" }, "schema")), React.createElement("button", { onClick: handleExpandAll, className: "action-icon", title: t('expandAll') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "unfold_more")), React.createElement("button", { onClick: handleCollapseAll, className: "action-icon", title: t('collapseAll') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "unfold_less")), React.createElement("button", { onClick: () => setIsMyDelegationsModalOpen(true), className: "action-button" } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "assignment_ind"), t('myDelegations')))),
+    }, React.createElement("span", { className: "material-symbols-outlined" }, "schema")), React.createElement("button", { onClick: handleExpandAll, className: "action-icon", title: t('expandAll') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "unfold_more")), React.createElement("button", { onClick: handleCollapseAll, className: "action-icon", title: t('collapseAll') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "unfold_less")), React.createElement("button", { onClick: openMyDelegations, className: "action-button" } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "assignment_ind"), t('myDelegations')))),
     // FILTERS PANEL
     isFilterOpen && React.createElement("div", { className: "dashboard-filters portfolio-filters", style: { padding: '1rem', backgroundColor: 'var(--secondary-color)', marginBottom: '1rem', borderRadius: '8px', display: 'flex', flexWrap: 'wrap', gap: '1rem' } }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "taskSearchFilter" }, language === 'fa' ? 'جستجوی عنوان / شرح' : 'Search Title / Description'), React.createElement("input", {
         type: "text",

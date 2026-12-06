@@ -3,6 +3,14 @@
 The number of HTTP requests a screen makes is decided by **what the screen shows right now**, never by how many rows, projects, users or
 GUIDs there are. One page + one active element + one selected entity + one needed resource = the data that may be fetched.
 
+## The standard for aggregate pages
+
+**Backend owns the read model. Frontend renders the read model.** An aggregate page (the approval centre, the task centre) has ONE endpoint
+made for it, which starts from what the user holds (their approvals, their assignments) — never from the list of all projects — and answers
+with every line complete. The page must not read a list of ids and then ask for each one, nor read all projects / actions / users to find the
+user's own rows. What a form or a history window needs beyond the line is read when that is opened. The backend side of the rule is in the
+backend repository's `CLAUDE.md`.
+
 ## Rules
 
 1. No automatic request per GUID of a collection (`list → ids → GET /x/{id}` for each).
@@ -33,6 +41,7 @@ GUIDs there are. One page + one active element + one selected entity + one neede
 | An exception to that check | a `// fetch-ok: <reason>` comment on or above the line (writes done in order after one user edit, pagination) |
 | Which pages load which contexts | `App.tsx` (`PAGES_WITH_OWN_DATA`, `PROJECT_EDIT_PAGES`, `FULL_DATA_PAGES`, `STRATEGY_PAGES`) |
 | Approval centre: the whole list in ONE request | `GET /api/integrations/project-workflow/approval-center/items` (`approvalCenterItemsApi`): every line complete (project, title, submitter, date, step, `canDecide`); a decision uses the line's own `instanceId`. Kinds the backend cannot describe yet are named in `detailProjectIds` / `needsActions`; only then does the page read those projects / the actions. |
+| Task centre: the whole list in ONE request | `GET /api/project-management/task-center` (`taskCenterApi`): the user's activities, agile tasks, actions and risk responses, each row complete (project, parent, approver, dates, state, `isPending`, `needsAttention`, `delegatedToMe`), plus the menu's number (`attentionCount`). `task_center` is not a full-data page and needs no directory. A history window, the hand-over form and "my hand-overs" read what they show when they are opened (`openHistory`, `handOver`, `openMyDelegations`); a change is its one write, then the list once. |
 | (fallback) details of pending projects only | `ProjectsContext.ensureForApprovals` + `POST …/approval-center/pending-projects` |
 
 Run `npm run check:fetch-patterns` and `npm run test:unit` before pushing.
