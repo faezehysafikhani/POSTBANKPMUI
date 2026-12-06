@@ -40,7 +40,7 @@ const PAGES_WITH_OWN_DATA = new Set(['main', 'dashboard', 'portfolio', 'settings
 /** The pages that wait for the full project and action data with the processing screen. */
 /** The project edit pages work on one project: they read the project list and, tab by tab, the parts of that one project (see ProjectDetailsPage). */
 const PROJECT_EDIT_PAGES = new Set(['create_waterfall_details', 'create_agile_details']);
-const FULL_DATA_PAGES = new Set(['approval_center', 'task_center']);
+const FULL_DATA_PAGES = new Set(['task_center']);
 /**
  * What a page needs of the directory (the people, the organisation chart, the work calendars). A page not listed needs all of it.
  * The dashboard needs the work calendars only; the portfolio needs nothing: its rows carry their unit's path and the person's label.
@@ -168,9 +168,8 @@ const AppContent = () => {
             return;
         }
         if (page === 'approval_center') {
-            projectsState.ensureForApprovals();
-            actionsState.ensureLoaded();
-            governance.ensureLoaded();
+            // The approval centre asks for its own list in ONE request (ApprovalCenterPage); only the kinds that list cannot describe yet
+            // make it read a project's details or the actions, and it asks for those itself.
             return;
         }
         if (!PAGES_WITH_OWN_DATA.has(page)) {
@@ -279,10 +278,12 @@ const AppContent = () => {
         } else if (FULL_DATA_PAGES.has(targetPage)) {
             // These inboxes are assembled from the shared project, action and workflow reads.
             invalidateReads('/api/portfolio/projects', '/api/portfolio?type=Action', '/for-projects', '/for-subjects', '/schedule/plans', '/api/workflow/approval-center');
-            // The approval centre reads the details of the projects that have something waiting, never of all of them.
-            if (targetPage === 'approval_center') projectsState.refreshForApprovals(); else projectsState.ensureLoaded(true);
+            projectsState.ensureLoaded(true);
             actionsState.ensureLoaded(true);
             governance.ensureLoaded(true);
+        } else if (targetPage === 'approval_center') {
+            // One list, one request: drop what was kept so the page asks again.
+            invalidateReads('/approval-center/items', '/api/workflow/approval-center');
         }
         setPage(targetPage);
         setPageContext(context);

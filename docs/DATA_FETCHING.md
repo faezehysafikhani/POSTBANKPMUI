@@ -32,6 +32,7 @@ GUIDs there are. One page + one active element + one selected entity + one neede
 | A request inside a loop / `map` / `forEach` | `npm run check:fetch-patterns` (`scripts/check-fetch-patterns.ts`) |
 | An exception to that check | a `// fetch-ok: <reason>` comment on or above the line (writes done in order after one user edit, pagination) |
 | Which pages load which contexts | `App.tsx` (`PAGES_WITH_OWN_DATA`, `PROJECT_EDIT_PAGES`, `FULL_DATA_PAGES`, `STRATEGY_PAGES`) |
-| Approval centre: details of pending projects only | `ProjectsContext.ensureForApprovals` + `POST /api/integrations/project-workflow/approval-center/pending-projects` |
+| Approval centre: the whole list in ONE request | `GET /api/integrations/project-workflow/approval-center/items` (`approvalCenterItemsApi`): every line complete (project, title, submitter, date, step, `canDecide`); a decision uses the line's own `instanceId`. Kinds the backend cannot describe yet are named in `detailProjectIds` / `needsActions`; only then does the page read those projects / the actions. |
+| (fallback) details of pending projects only | `ProjectsContext.ensureForApprovals` + `POST …/approval-center/pending-projects` |
 
 Run `npm run check:fetch-patterns` and `npm run test:unit` before pushing.

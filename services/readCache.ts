@@ -34,6 +34,7 @@ const POLICIES: { test: RegExp; ttl: number }[] = [
   { test: /\/schedule\/plan(\?.*)?$/, ttl: 5 * SECOND },
   // What waits for the user: shared while it is read, and dropped by every decision or submission (see DEPENDENCIES).
   { test: /^\/api\/workflow\/approval-center\/?$/, ttl: 15 * SECOND },
+  { test: /\/approval-center\/items$/, ttl: 5 * SECOND },
   // Project data read in batches.
   { test: /\/(for-projects|for-subjects|pending-projects)$|\/projects\/progress$|\/schedule\/(plans|revisions\/summaries)$/, ttl: 30 * SECOND },
   { test: /^\/api\/(portfolio|project-management\/waterfall\/baselines)/, ttl: 30 * SECOND }

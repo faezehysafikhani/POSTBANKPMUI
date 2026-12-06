@@ -45,3 +45,17 @@ export const pendingApprovalProjectsApi = {
   which: (projectIds: string[]) =>
     api.post<string[]>('/api/integrations/project-workflow/approval-center/pending-projects', { projectIds })
 };
+
+/** One line of the approval centre, complete: nothing else has to be asked to print it. */
+export interface BackendApprovalCenterItem {
+  instanceId: string; subjectType: string; subjectId: string; projectId: string; projectName: string; projectType: string; title: string;
+  submittedByUserId: string | null; submittedByName: string | null; submittedAtUtc: string | null;
+  currentStepOrder: number; totalSteps: number; currentStepName: string | null; currentApproverUserId: string | null; canDecide: boolean;
+}
+/** The list, and which kinds it could not describe yet (their projects / the actions still have to be read by the screen). */
+export interface BackendApprovalCenterItems { items: BackendApprovalCenterItem[]; detailProjectIds: string[]; needsActions: boolean }
+
+/** The whole approval centre in ONE request. */
+export const approvalCenterItemsApi = {
+  list: (refresh = false) => api.get<BackendApprovalCenterItems>('/api/integrations/project-workflow/approval-center/items', refresh ? { force: true } : undefined)
+};

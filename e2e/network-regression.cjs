@@ -42,7 +42,11 @@ if (!user || !password) { console.error('PM_USER and PM_PASSWORD are required');
   const detailBatches = trace.filter(r => r.method === 'POST' && /\/(for-projects|plans|progress|members\/for-projects)$/.test(r.path) && !/for-subjects/.test(r.path));
   // Never asked which projects need details: the details of every project were read.
   const oversized = pendingProjects === null ? detailBatches.filter(r => r.ids > 1) : detailBatches.filter(r => r.ids > Math.max(pendingProjects, 1));
+  // The approval centre is ONE request: its list. Nothing may be asked per project or per id for a list the backend can describe.
+  const lists = trace.filter(r => r.method === 'GET' && /approval-center\/items$/.test(r.path)).length;
+  const fanOutBatches = trace.filter(r => r.method === 'POST' && /\/for-projects$/.test(r.path) && r.ids > 0);
+  console.log(`approvalListRequests=${lists} idBatches=${fanOutBatches.length}`);
   console.log(`requests=${trace.length} pendingProjects=${pendingProjects} fanOut=${fanOut.length} oversizedBatches=${oversized.length}`);
   if (trace.length === 0) { console.error('no request was recorded: the sign-in did not complete'); process.exit(2); }
-  if (fanOut.length || oversized.length) { console.error(JSON.stringify({ fanOut: fanOut.map(([k, s]) => [k, s.size]), oversized }, null, 1)); process.exit(1); }
+  if (lists !== 1 || fanOutBatches.length || fanOut.length || oversized.length) { console.error(JSON.stringify({ lists, fanOutBatches, fanOut: fanOut.map(([k, s]) => [k, s.size]), oversized }, null, 1)); process.exit(1); }
 })().catch(e => { console.error(e); process.exit(1); });

@@ -47,13 +47,16 @@ test('code: the editor page asks for its project and its project settings only, 
   for (const forbidden of ['ensureLoaded', 'ensureSettings()', 'ensureInbox', 'ensureSummaries', 'loadRegisters']) assert.ok(!editBranch.includes(forbidden), `the editor branch must not call ${forbidden}`);
 });
 
-test('code: the approval centre reads details of the projects with something waiting, not of all of them', () => {
+test('code: the approval centre asks for its list in ONE request and loads nothing else on its own', () => {
   const app = src('App.tsx');
   const branch = app.slice(app.indexOf("if (page === 'approval_center')"), app.indexOf('if (!PAGES_WITH_OWN_DATA.has(page))'));
-  assert.ok(branch.includes('ensureForApprovals()') && !branch.includes('projectsState.ensureLoaded'));
-  assert.ok(app.includes("targetPage === 'approval_center') projectsState.refreshForApprovals()"), 'navigating in does not start the full read');
-  const projects = src('directory/ProjectsContext.tsx');
-  assert.ok(projects.includes('pendingApprovalProjectsApi.which('), 'asks which projects have something waiting');
+  assert.ok(!/projectsState\.|actionsState\.|governance\./.test(branch), 'no project, action or workflow read is started for it');
+  assert.ok(!app.includes("new Set(['approval_center'") && !/FULL_DATA_PAGES = new Set\([^)]*approval_center/.test(app), 'not a full-data page');
+  const page = src('pages/UserAndTaskPages.tsx');
+  assert.ok(page.includes('approvalCenterItemsApi.list('), 'the page asks the approval list');
+  // Only what the list could not describe makes the page read a project / the actions.
+  assert.ok(page.includes('leftoverProjects') && page.includes('leftoverActions'), 'fallback only for kinds the list did not describe');
+  assert.ok(src('services/backend/approvalStatus.ts').includes("/approval-center/items"), 'one endpoint carries the list');
   assert.ok(app.includes("if (STRATEGY_PAGES.has(page)) strategyState.ensureLoaded();"), 'strategies only for the pages that show them');
 });
 

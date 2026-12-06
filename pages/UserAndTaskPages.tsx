@@ -8,6 +8,10 @@ import { TaskSubmissionModal, ActivityHistoryModal, KanbanStatusUpdateModal, Kan
 import { formatDate, formatDateTime, toPersianDigits, getISODateString, getISODateTimeString } from '../utils';
 import { ApprovalStatusButton } from '../components/approvalStatus/ApprovalStatusButton';
 import { useProjects } from '../directory/ProjectsContext';
+import { useActions } from '../directory/ActionsContext';
+import { approvals } from '../services/backend/registers';
+import { approvalCenterItemsApi, BackendApprovalCenterItem, BackendApprovalCenterItems } from '../services/backend/approvalStatus';
+import { usePageDataOperation } from '../operations/usePageDataOperation';
 import type { RegisterKind } from '../services/backend/registers';
 import { ProgressBar } from '../components/Indicators';
 import { OwningUnitTreeSelect } from '../components/Forms';
@@ -757,6 +761,34 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
     // Whose turn it is comes from the backend's workflow (a substitute's included); an administrator also sees every pending item.
     const governance = useGovernance();
     const mine = (subjectId?: string) => !!subjectId && (currentUser.role === 'Admin' || governance.waitingForMe(subjectId));
+    const actionsState = useActions();
+    const registers = useProjects();
+    // The whole list comes from ONE request: every line is complete (project, title, submitter, date, step), so nothing is asked per row.
+    // Only the kinds that answer cannot describe yet (it says which) make the page read the projects / actions they live in.
+    const [centre, setCentre] = useState<{ data: BackendApprovalCenterItems | null; failed: boolean }>({ data: null, failed: false });
+    const centreSequence = useRef(0);
+    const loadCentre = async (refresh = false) => {
+        const sequence = ++centreSequence.current;
+        const result = await approvalCenterItemsApi.list(refresh);
+        if (sequence !== centreSequence.current)
+            return;
+        setCentre(result.ok ? { data: result.value, failed: false } : { data: null, failed: true });
+    };
+    useEffect(() => {
+        void loadCentre();
+        return () => { centreSequence.current++; };
+    }, [currentUser?.id]);
+    usePageDataOperation('page.approval_center', !centre.data && !centre.failed, centre.failed ? (language === 'fa' ? 'دریافت لیست تاییدات انجام نشد.' : 'The approvals could not be loaded.') : null);
+    const leftoverProjects = (centre.data?.detailProjectIds ?? []).join(',');
+    const leftoverActions = !!centre.data?.needsActions;
+    useEffect(() => {
+        if (!leftoverProjects && !leftoverActions)
+            return;
+        governance.ensureLoaded();
+        if (leftoverActions)
+            actionsState.ensureLoaded();
+        leftoverProjects.split(',').filter(Boolean).forEach(id => void registers.ensureProject(id));
+    }, [leftoverProjects, leftoverActions]);
     const [historyModalInfo, setHistoryModalInfo] = useState<{
         type: 'activity' | 'project' | 'kanban' | 'action';
         id: number | string;
@@ -773,6 +805,8 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         status: 'Approved' | 'Rejected';
         title: string;
         typeLabel: string;
+        /** Set for a line of the approval list: it is decided by its own approval, with nothing else loaded. */
+        instanceId?: string;
     } | null>(null);
     const [pendingTabItemHistory, setPendingTabItemHistory] = useState<{
         title: string;
@@ -945,7 +979,6 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
     }, [projects, users, currentUser, language, governance]);
     // The approval of a register item is the backend's workflow: it records the decision, moves to the next step or finishes, and checks
     // that the signed-in user is the one who may decide - the verification of a risk's response report included.
-    const registers = useProjects();
     const registerKindOfTab: Record<string, RegisterKind> = { risks: 'risk', stakeholders: 'stakeholder', status: 'status', delays: 'delay', docs: 'document' };
     /** A risk-response report is decided in the backend's approval workflow, like every other register item. */
     const verifyRisk = async (projectId: string, riskId: string, approve: boolean, comment?: string) => {
@@ -1110,10 +1143,45 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         submittedAt?: string | null;
         /** The workflow subject whose status the «وضعیت تأیید» button shows; only items that really have a running approval. */
         statusSubject?: { type: string; id: string } | null;
+        /** The line as the approval list answered it (when it did): the actions use its own approval. */
+        server?: BackendApprovalCenterItem;
         rawItem: any;
     };
     const allApprovalItems = useMemo(() => {
         const list: ApprovalCenterItem[] = [];
+        // 0. The lines the approval list described itself.
+        const fa = language === 'fa';
+        const KIND: Record<string, { type: ApprovalCenterItem['approvalType']; fa: string; en: string }> = {
+            Project: { type: 'project', fa: 'پروژه / توجیه‌پذیری', en: 'Project / Feasibility' },
+            ProjectSchedule: { type: 'schedule', fa: 'تغییرات زمان‌بندی', en: 'Schedule changes' },
+            Risk: { type: 'risks', fa: 'ریسک‌ها', en: 'Risks' },
+            Stakeholder: { type: 'stakeholders', fa: 'ذینفعان', en: 'Stakeholders' },
+            ProgressUpdate: { type: 'status', fa: 'آخرین وضعیت', en: 'Status Updates' },
+            DelayReason: { type: 'delays', fa: 'دلایل تاخیر', en: 'Delay Reasons' },
+            ProjectDocument: { type: 'docs', fa: 'مستندات', en: 'Documents' },
+            Contract: { type: 'contracts', fa: 'قراردادها', en: 'Contracts' },
+            ContractAddendum: { type: 'amendments', fa: 'الحاقیه‌های قرارداد', en: 'Contract Addenda' },
+            ContractInvoice: { type: 'invoices', fa: 'صورتحساب‌ها', en: 'Invoices' }
+        };
+        (centre.data?.items ?? []).forEach(row => {
+            const kind = KIND[row.subjectType];
+            if (!kind)
+                return;
+            list.push({
+                id: `srv-${row.instanceId}`,
+                approvalType: kind.type,
+                typeLabel: fa ? kind.fa : kind.en,
+                projectName: row.projectName,
+                projectId: row.projectId,
+                description: row.title,
+                submitterName: row.submittedByName || 'N/A',
+                submittedAt: row.submittedAtUtc,
+                statusSubject: { type: row.subjectType, id: row.subjectId },
+                server: row,
+                rawItem: row
+            });
+        });
+        const described = new Set((centre.data?.items ?? []).map(r => r.subjectId.toLowerCase()));
         // 1. Project / Feasibility
         pendingProjectApprovals.forEach(p => {
             list.push({
@@ -1217,19 +1285,26 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             waterfall: ['ActivityProgress', 'WaterfallActivity'], agile: ['AgileTaskStatus', 'AgileTask'] };
         const instanceByKey = new Map<string, (typeof governance.inbox)[number]>(governance.inbox.map(i => [`${i.subjectType}:${i.subjectId}`.toLowerCase(), i]));
         list.forEach(item => {
+            if (item.server)
+                return;
             const subjectId = item.approvalType === 'schedule' ? item.rawItem.revisionId
                 : item.approvalType === 'project' || item.approvalType === 'waterfall' || item.approvalType === 'agile' ? item.rawItem.id
                     : (item.approvalType as string) === 'risk_verification' ? item.rawItem?.subjectId : item.rawItem?.itemId;
             const types = SUBJECT_TYPES[item.approvalType];
             const found = types && subjectId ? types.map(type => ({ type, instance: instanceByKey.get(`${type}:${subjectId}`.toLowerCase()) })).find(x => x.instance) : undefined;
+            if (subjectId && described.has(String(subjectId).toLowerCase())) {
+                // The approval list already printed this one.
+                (item as any).dropped = true;
+                return;
+            }
             item.submittedAt = found?.instance?.createdAtUtc ?? item.rawItem?.submissionDate ?? null;
             // Not in the user's own inbox (an administrator, a submitter): a kind with one subject type is still known from the row itself.
             item.statusSubject = !item.projectId || !subjectId ? null
                 : found ? { type: found.type, id: String(subjectId) }
                     : types?.length === 1 ? { type: types[0], id: String(subjectId) } : null;
         });
-        return list;
-    }, [governance.inbox, pendingProjectApprovals, scheduleInbox, scheduleProposals, users, pendingCharterApprovals, pendingActivityApprovals, pendingKanbanApprovals, pendingActionStatusApprovals, pendingTabItems, projects, language]);
+        return list.filter(item => !(item as any).dropped);
+    }, [centre.data, governance.inbox, pendingProjectApprovals, scheduleInbox, scheduleProposals, users, pendingCharterApprovals, pendingActivityApprovals, pendingKanbanApprovals, pendingActionStatusApprovals, pendingTabItems, projects, language]);
     const availableProjects = useMemo(() => {
         const set = new Set<string>();
         allApprovalItems.forEach(item => {
@@ -1412,9 +1487,32 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         });
         setOpenGroups(nextState);
     };
+    /** A line of the approval list: decided by its own approval (no project or register has to be loaded for it). */
+    const decideLine = async (instanceId: string, approve: boolean, comment?: string) => {
+        const outcome = approve ? await approvals.approve(instanceId, comment ?? null) : await approvals.reject(instanceId, comment ?? null);
+        if (!outcome.ok)
+            void appAlert(outcome.error?.message || (language === 'fa' ? 'انجام نشد.' : 'The decision could not be recorded.'));
+        await loadCentre(true);
+    };
+    const renderServerActions = (item: ApprovalCenterItem) => {
+        const row = item.server!;
+        const review = (status: 'Approved' | 'Rejected') => setPendingTabItemReview({ projectId: row.projectId, tabId: item.approvalType, itemId: 0, status, title: item.description, typeLabel: item.typeLabel, instanceId: row.instanceId });
+        const decisions = row.canDecide && item.approvalType !== 'schedule' ? React.createElement(Fragment, null,
+            React.createElement("button", { onClick: () => review('Approved'), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')),
+            React.createElement("button", { onClick: () => review('Rejected'), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject'))) : null;
+        if (item.approvalType === 'project') {
+            return React.createElement(Fragment, null,
+                React.createElement("button", { onClick: () => handleViewProject({ id: row.projectId, name: row.projectName, type: row.projectType } as Project), className: "action-icon view", title: t('viewProject') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "visibility")),
+                decisions);
+        }
+        if (item.approvalType === 'schedule') {
+            return row.canDecide ? React.createElement("button", { onClick: () => setScheduleReview({ revisionId: row.subjectId, projectId: row.projectId, instanceId: row.instanceId }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, 'بررسی و تصمیم‌گیری') : null;
+        }
+        return decisions;
+    };
     const renderApprovalSubgroupTable = (items: ApprovalCenterItem[]) => {
         return React.createElement("div", { className: "table-responsive" }, React.createElement("table", { className: "users-table ac-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, t('projectNameColumn')), React.createElement("th", null, language === 'fa' ? 'بخش / نوع' : 'Type / Tab'), React.createElement("th", null, t('submitter')), React.createElement("th", null, language === 'fa' ? 'تاریخ ارسال' : 'Submitted'), React.createElement("th", null, language === 'fa' ? 'شرح / عنوان' : 'Description / Title'), React.createElement("th", null, t('actions')))), React.createElement("tbody", null, items.map(item => {
-            return React.createElement("tr", { key: item.id }, React.createElement("td", null, item.projectName), React.createElement("td", null, React.createElement("span", { className: "badge badge-info ac-type" }, item.typeLabel)), React.createElement("td", null, item.submitterName), React.createElement("td", { className: "ac-date" }, item.submittedAt ? React.createElement("bdi", { dir: "ltr" }, formatDateTime(item.submittedAt, language)) : '—'), React.createElement("td", { className: "ac-desc" }, item.description), React.createElement("td", { className: "action-cell" }, item.statusSubject && item.projectId && React.createElement(ApprovalStatusButton, { context: { projectId: item.projectId, subjectType: item.statusSubject.type, subjectId: item.statusSubject.id, subjectTitle: item.description }, className: "ac-status-btn" }), item.approvalType === 'project' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => handleViewProject(item.rawItem), className: "action-icon view", title: t('viewProject') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "visibility")), React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'project', id: item.rawItem.id, project: item.rawItem }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")),
+            return React.createElement("tr", { key: item.id }, React.createElement("td", null, item.projectName), React.createElement("td", null, React.createElement("span", { className: "badge badge-info ac-type" }, item.typeLabel)), React.createElement("td", null, item.submitterName), React.createElement("td", { className: "ac-date" }, item.submittedAt ? React.createElement("bdi", { dir: "ltr" }, formatDateTime(item.submittedAt, language)) : '—'), React.createElement("td", { className: "ac-desc" }, item.description), React.createElement("td", { className: "action-cell" }, item.statusSubject && item.projectId && React.createElement(ApprovalStatusButton, { context: { projectId: item.projectId, subjectType: item.statusSubject.type, subjectId: item.statusSubject.id, subjectTitle: item.description }, className: "ac-status-btn" }), item.server ? renderServerActions(item) : item.approvalType === 'project' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => handleViewProject(item.rawItem), className: "action-icon view", title: t('viewProject') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "visibility")), React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'project', id: item.rawItem.id, project: item.rawItem }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")),
             // The charter's approval: decided by the step's approver (the backend checks who may, and refuses the submitter).
             (governance.waitingForMe(item.rawItem.id) || currentUser.role === 'Admin') && React.createElement(Fragment, null,
                 React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'project', id: item.rawItem.id, status: 'Approved' }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')),
@@ -1510,14 +1608,17 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         onClose: () => setPendingTabItemHistory(null)
     })), scheduleReview && React.createElement(ScheduleChangeReviewModal, {
         revisionId: scheduleReview.revisionId, projectId: scheduleReview.projectId, instanceId: scheduleReview.instanceId, users,
-        onClose: () => setScheduleReview(null), onDecided: () => void governance.refreshInbox()
+        onClose: () => setScheduleReview(null), onDecided: () => { void loadCentre(true); if (centre.data?.detailProjectIds.length) void governance.refreshInbox(); }
     }), pendingTabItemReview && (React.createElement(ApprovalCommentModal, {
         title: `${language === 'fa' ? 'ثبت نظر و علت' : 'Review & Reason'} (${pendingTabItemReview.status === 'Approved' ? (language === 'fa' ? 'تایید' : 'Approve') : (language === 'fa' ? 'عدم تایید' : 'Reject')}) - ${pendingTabItemReview.typeLabel}`,
         initialComment: '',
         status: pendingTabItemReview.status,
         onSave: (comment, overrideStatus) => {
             const finalStatus = overrideStatus || pendingTabItemReview.status;
-            if (finalStatus === 'Approved') {
+            if (pendingTabItemReview.instanceId) {
+                void decideLine(pendingTabItemReview.instanceId, finalStatus === 'Approved', comment);
+            }
+            else if (finalStatus === 'Approved') {
                 handleApproveTabItem(pendingTabItemReview.projectId, pendingTabItemReview.tabId, pendingTabItemReview.itemId, comment);
             }
             else {
