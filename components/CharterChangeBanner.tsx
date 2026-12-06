@@ -8,7 +8,6 @@ export { latestCharterNotice } from '../services/charterRevisions';
 const LOOK: Record<string, { text: string; color: string; background: string; border: string; icon: string }> = {
   Pending: { text: 'تغییرات جدید منشور پروژه در انتظار تأیید است. تا زمان تأیید نهایی، آخرین نسخه تأییدشده منشور معتبر خواهد بود.', color: '#92400e', background: '#fffbeb', border: '#fde68a', icon: 'hourglass_top' },
   Rejected: { text: 'تغییرات پیشنهادی منشور پروژه رد شده است. می‌توانید دلیل رد را مشاهده کرده و پس از اصلاح، تغییرات را مجدداً ارسال کنید.', color: '#991b1b', background: '#fef2f2', border: '#fecaca', icon: 'cancel' },
-  Applied: { text: 'تغییرات منشور پروژه با موفقیت تأیید و اعمال شد.', color: '#166534', background: '#f0fdf4', border: '#bbf7d0', icon: 'check_circle' },
   Failed: { text: 'تغییرات تأییدشده‌ی منشور اعمال نشد؛ آخرین نسخه‌ی تأییدشده معتبر است. تغییرات را دوباره ثبت کنید.', color: '#991b1b', background: '#fef2f2', border: '#fecaca', icon: 'error' }
 };
 
@@ -20,6 +19,7 @@ export const CharterChangeBanner = ({ projectId, projectName, revision, lookups,
   personName: (id: string | null) => string | undefined; onUseInForm?: (revision: BackendCharterRevision) => void;
 }) => {
   const [open, setOpen] = useState(false);
+  // An approved change shows nothing: the banner is only for what is waiting or was refused.
   const look = LOOK[revision.status];
   if (!look) return null;
   return (
