@@ -39,3 +39,9 @@ export const approvalStatusApi = {
     return result.value;
   },
 };
+
+/** The approval centre: which of the projects it can see have an approval running (so only those are read in detail). */
+export const pendingApprovalProjectsApi = {
+  which: (projectIds: string[]) =>
+    api.post<string[]>('/api/integrations/project-workflow/approval-center/pending-projects', { projectIds })
+};

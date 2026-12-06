@@ -1,0 +1,37 @@
+# Data-fetching standard
+
+The number of HTTP requests a screen makes is decided by **what the screen shows right now**, never by how many rows, projects, users or
+GUIDs there are. One page + one active element + one selected entity + one needed resource = the data that may be fetched.
+
+## Rules
+
+1. No automatic request per GUID of a collection (`list → ids → GET /x/{id}` for each).
+2. No table row or table cell asks the backend for the data of its own record. Presentational components receive what they show as props.
+3. The backend puts what a list prints (names, titles, dates, states) into the list's own DTO.
+4. Details are read when the user asks for them (opening a project, an element, an approval status).
+5. A batch lookup (`POST …/for-projects`, `…/for-subjects`) is allowed only for data the screen needs, with unique ids, in one request per kind.
+6. Batch over-fetching is forbidden: opening one project does not read the registers of all projects. A page that works on a set of projects
+   reads the details of **only** the projects it needs (the approval centre: those with an approval running — `pending-projects`).
+7. A tab, section or modal that is not active fetches nothing; it fetches when it becomes active, and keeps what it holds when it is left.
+8. A write refreshes what it can have changed (`readCache.ts` → `DEPENDENCIES`), never "everything". No `reloadAll` after a single edit.
+9. A fix of N+1 on the client must not move the N+1 to the backend: a batch endpoint answers with one query per kind (see
+   `IApprovalSubjectLocator.LocateManyAsync`, `IRiskRepository.ProjectIdsOfAsync`).
+10. `readCache.ts` (dedup + short cache) and `Promise.all` are not a fix for N+1. They are allowed on top of a correct design, never instead.
+11. Every request has a project / resource scope and goes through the backend's own authorisation; an id list sent to the backend is only
+    ever narrowed by it, never widened (`pending-projects` answers with a subset of the ids it was given).
+12. Every request has a consumer and a reason that can be named (see `services/networkContract.ts` for the editor).
+13. The number of requests for a list does not grow with the number of its rows.
+14. Database queries of an endpoint do not grow with the number of ids it is given (one query per kind of thing).
+15. Everything above holds with an empty cache.
+
+## Where it is enforced
+
+| What | Where |
+|---|---|
+| The project editor's allowed requests, per element | `services/networkContract.ts`, `services/networkContract.test.ts` |
+| A request inside a loop / `map` / `forEach` | `npm run check:fetch-patterns` (`scripts/check-fetch-patterns.ts`) |
+| An exception to that check | a `// fetch-ok: <reason>` comment on or above the line (writes done in order after one user edit, pagination) |
+| Which pages load which contexts | `App.tsx` (`PAGES_WITH_OWN_DATA`, `PROJECT_EDIT_PAGES`, `FULL_DATA_PAGES`, `STRATEGY_PAGES`) |
+| Approval centre: details of pending projects only | `ProjectsContext.ensureForApprovals` + `POST /api/integrations/project-workflow/approval-center/pending-projects` |
+
+Run `npm run check:fetch-patterns` and `npm run test:unit` before pushing.

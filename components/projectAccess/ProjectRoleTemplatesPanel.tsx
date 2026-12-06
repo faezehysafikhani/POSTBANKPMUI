@@ -51,6 +51,7 @@ export const ProjectRoleTemplatesPanel: React.FC = () => {
     setSaving(true);
     setMessage(null);
     for (const role of changed) {
+      // fetch-ok: save of the templates the user edited (a write, one per edited role)
       const result = await projectAccessApi.saveTemplate(role.key, [...(draft[role.key] ?? [])]);
       if (!result.ok) {
         setSaving(false);

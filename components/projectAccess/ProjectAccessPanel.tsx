@@ -66,6 +66,7 @@ export const ProjectAccessPanel: React.FC<{ projectId: string }> = ({ projectId 
   const save = () => run(async () => {
     for (const role of dirty) {
       const cells = matrix.permissions.filter(permission => appliesTo(role.key)(permission.name)).map(permission => ({ permissionName: permission.name, granted: draft[role.key]?.has(permission.name) ?? false }));
+      // fetch-ok: save of the roles the user edited (a write, one per edited role)
       const result = await projectAccessApi.saveOverrides(projectId, role.key, cells);
       if (!result.ok) return result;
     }

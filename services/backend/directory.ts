@@ -29,6 +29,7 @@ export const users = {
     const walk = async (path: string): Promise<ApiResult<BackendUser[]>> => {
       const all: BackendUser[] = [];
       for (let page = 1; page < 1000; page++) {
+        // fetch-ok: pagination of the users list: the next page is asked for only after the previous one arrived
         const result = await api.get<Page<BackendUser>>(`${path}${query({ pageNumber: page, pageSize: 200 })}`);
         if (!result.ok || !result.value) return { ok: false, error: result.error };
         all.push(...result.value.items);

@@ -151,6 +151,7 @@ export const StrategyProvider = ({ children }: { children: React.ReactNode }) =>
           strategyId,
           level: BackendAlignmentLevel[(mine.find(a => a.strategyId === strategyId)?.level ?? 'None')]
         }));
+        // fetch-ok: save of the levels the user edited (a write, one per edited project)
         const saved = await alignmentApi.setLevels(tenantId ?? '', projectId, levels);
         if (!saved.ok) return fail(saved.error?.message, saved.error?.code);
       }

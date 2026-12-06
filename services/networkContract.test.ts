@@ -41,10 +41,20 @@ test('the organisation-wide lists are never read by the editor', () => {
 
 test('code: the editor page asks for its project and its project settings only, never the full loads', () => {
   const app = src('App.tsx');
-  const editBranch = app.slice(app.indexOf('if (PROJECT_EDIT_PAGES.has(page))'), app.indexOf('if (!PAGES_WITH_OWN_DATA.has(page))'));
+  const editBranch = app.slice(app.indexOf('if (PROJECT_EDIT_PAGES.has(page))'), app.indexOf("if (page === 'approval_center')"));
   assert.ok(editBranch.includes('ensureProject('), 'the editor reads its own project');
   assert.ok(editBranch.includes('ensureProjectSettings('), 'and its own project settings');
   for (const forbidden of ['ensureLoaded', 'ensureSettings()', 'ensureInbox', 'ensureSummaries', 'loadRegisters']) assert.ok(!editBranch.includes(forbidden), `the editor branch must not call ${forbidden}`);
+});
+
+test('code: the approval centre reads details of the projects with something waiting, not of all of them', () => {
+  const app = src('App.tsx');
+  const branch = app.slice(app.indexOf("if (page === 'approval_center')"), app.indexOf('if (!PAGES_WITH_OWN_DATA.has(page))'));
+  assert.ok(branch.includes('ensureForApprovals()') && !branch.includes('projectsState.ensureLoaded'));
+  assert.ok(app.includes("targetPage === 'approval_center') projectsState.refreshForApprovals()"), 'navigating in does not start the full read');
+  const projects = src('directory/ProjectsContext.tsx');
+  assert.ok(projects.includes('pendingApprovalProjectsApi.which('), 'asks which projects have something waiting');
+  assert.ok(app.includes("if (STRATEGY_PAGES.has(page)) strategyState.ensureLoaded();"), 'strategies only for the pages that show them');
 });
 
 test('code: opening a tab does not read the approvals inbox; only a possible substitute does', () => {

@@ -1223,7 +1223,10 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
             const types = SUBJECT_TYPES[item.approvalType];
             const found = types && subjectId ? types.map(type => ({ type, instance: instanceByKey.get(`${type}:${subjectId}`.toLowerCase()) })).find(x => x.instance) : undefined;
             item.submittedAt = found?.instance?.createdAtUtc ?? item.rawItem?.submissionDate ?? null;
-            item.statusSubject = found && item.projectId ? { type: found.type, id: String(subjectId) } : null;
+            // Not in the user's own inbox (an administrator, a submitter): a kind with one subject type is still known from the row itself.
+            item.statusSubject = !item.projectId || !subjectId ? null
+                : found ? { type: found.type, id: String(subjectId) }
+                    : types?.length === 1 ? { type: types[0], id: String(subjectId) } : null;
         });
         return list;
     }, [governance.inbox, pendingProjectApprovals, scheduleInbox, scheduleProposals, users, pendingCharterApprovals, pendingActivityApprovals, pendingKanbanApprovals, pendingActionStatusApprovals, pendingTabItems, projects, language]);

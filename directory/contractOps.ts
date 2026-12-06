@@ -61,27 +61,37 @@ export function createContractOps(deps: ContractDeps) {
   /** The addenda a form holds against what the backend has: new ones are created and sent, changed ones updated, removed ones deleted. */
   const syncAddenda = async (contractId: string, wanted: ContractAmendment[], stored: ContractAmendment[], mode: SaveMode): Promise<Result> => {
     for (const old of stored.filter(s => !wanted.some(w => w.id === s.id))) {
+      // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
       const removed = await contractsApi.removeAddendum(contractId, old.id);
       if (!removed.ok) return removed;
     }
     for (const a of wanted) {
       const before = stored.find(s => s.id === a.id);
+      // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
       if (!isStored(a.id) || !before) {
+        // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
         const created = await contractsApi.createAddendum(tenant(), contractId, toAddendumBody(a, a.amendmentNumber));
+        // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
         if (!created.ok || !created.value) return created;
         if (mode === 'sent') {
+          // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
           const submitted = await contractsApi.submitAddendum(contractId, created.value.id);
+          // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
           if (!submitted.ok) return submitted;
         }
+      // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
       } else if (before.startDate !== a.startDate || before.endDate !== a.endDate || before.amount !== a.amount || (before.description ?? '') !== (a.description ?? '')) {
+        // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
         const updated = await contractsApi.updateAddendum(contractId, a.id, toAddendumBody(a, a.amendmentNumber));
         if (!updated.ok) return updated;
         if (mode === 'sent' || before.isRejected) {
+          // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
           const submitted = await contractsApi.submitAddendum(contractId, a.id);
           if (!submitted.ok) return submitted;
         }
       } else if (mode === 'sent' && before.isDraft) {
         // An unchanged addendum that was only saved before: sending the contract sends it too.
+        // fetch-ok: writes that follow the user's edit of one contract, in order (each depends on the one before)
         const submitted = await contractsApi.submitAddendum(contractId, a.id);
         if (!submitted.ok) return submitted;
       }

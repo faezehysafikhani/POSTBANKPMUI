@@ -49,7 +49,7 @@ const FULL_DATA_PAGES = new Set(['approval_center', 'task_center']);
 const DIRECTORY_NEEDS: Record<string, 'calendars' | 'none'> = { dashboard: 'calendars', portfolio: 'none' };
 /** Of those, the ones that use the approval chains / switches, and the ones that use the strategies or the knowledge library. */
 const GOVERNANCE_PAGES = new Set(['settings_profile']);
-const STRATEGY_PAGES = new Set(['strategy_management', 'define_strategies', 'knowledge_management']);
+const STRATEGY_PAGES = new Set(['strategy_management', 'define_strategies', 'knowledge_management', 'alignment_matrix']);
 /** What of a page's context is kept: plain values, and the ids of the objects it was opened for. */
 const ID_OF: Record<string, string> = { project: 'projectId', action: 'actionId', relatedProject: 'relatedProjectId', calendar: 'calendarId' };
 const PLAIN_KEYS = ['from', 'type', 'initialTab', 'fromProject', 'projectId', 'actionId', 'relatedProjectId', 'calendarId'];
@@ -167,11 +167,18 @@ const AppContent = () => {
             governance.ensureProjectSettings(projectId ? String(projectId) : '');
             return;
         }
+        if (page === 'approval_center') {
+            projectsState.ensureForApprovals();
+            actionsState.ensureLoaded();
+            governance.ensureLoaded();
+            return;
+        }
         if (!PAGES_WITH_OWN_DATA.has(page)) {
             projectsState.ensureLoaded();
             actionsState.ensureLoaded();
             governance.ensureLoaded();
-            strategyState.ensureLoaded();
+            // Strategies, alignments and the knowledge library are read only by the pages that show them (STRATEGY_PAGES).
+            if (STRATEGY_PAGES.has(page)) strategyState.ensureLoaded();
             return;
         }
         // Pages with their own data that still use the shared settings or the strategy data.
@@ -272,7 +279,8 @@ const AppContent = () => {
         } else if (FULL_DATA_PAGES.has(targetPage)) {
             // These inboxes are assembled from the shared project, action and workflow reads.
             invalidateReads('/api/portfolio/projects', '/api/portfolio?type=Action', '/for-projects', '/for-subjects', '/schedule/plans', '/api/workflow/approval-center');
-            projectsState.ensureLoaded(true);
+            // The approval centre reads the details of the projects that have something waiting, never of all of them.
+            if (targetPage === 'approval_center') projectsState.refreshForApprovals(); else projectsState.ensureLoaded(true);
             actionsState.ensureLoaded(true);
             governance.ensureLoaded(true);
         }

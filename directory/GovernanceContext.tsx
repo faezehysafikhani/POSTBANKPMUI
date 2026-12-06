@@ -328,6 +328,7 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
         const before = JSON.stringify((workflow[key] ?? []).map(stepOf));
         const now = JSON.stringify(stages.map(stepOf));
         if (before === now && configured[key]) continue;
+        // fetch-ok: save of the chains the user edited (a write, one per edited group)
         const saved = await workflowSettingsApi.saveGeneral(key, stages.map(stepOf));
         if (!saved.ok) return fail(saved.error?.message, saved.error?.code);
         setGroups(saved.value ?? []);
@@ -363,10 +364,14 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
       for (const key of WORKFLOW_ENTITIES) {
         const custom = TABS_OF_ENTITY[key].some(tab => view.custom[tab] === true);
         const wasCustom = !!current.value?.find(g => g.key === key)?.isCustom;
+        // fetch-ok: save of the chains the user edited (a write, one per edited group)
         if (custom) {
+          // fetch-ok: save of the chains the user edited (a write, one per edited group)
           const saved = await workflowSettingsApi.saveProject(projectId, key, (view.settings[key] ?? []).map(stepOf));
+          // fetch-ok: save of the chains the user edited (a write, one per edited group)
           if (!saved.ok) return fail(saved.error?.message, saved.error?.code);
         } else if (wasCustom) {
+          // fetch-ok: save of the chains the user edited (a write, one per edited group)
           const reset = await workflowSettingsApi.resetProject(projectId, key);
           if (!reset.ok) return fail(reset.error?.message, reset.error?.code);
         }

@@ -22,6 +22,7 @@ import {
   toStakeholderBody
 } from '../services/backend/registerMappers';
 import { loadRegisters, REGISTER_SECTION_KEYS } from '../services/backend/registerLoad';
+import { pendingApprovalProjectsApi } from '../services/backend/approvalStatus';
 import type { RegisterSection } from '../services/backend/registerLoad';
 import { loadPlanning } from '../services/backend/planningLoad';
 import { loadContracts } from '../services/backend/contractLoad';
@@ -72,6 +73,10 @@ interface ProjectsState extends PlanningOps, ContractOps {
    * Nothing about registers, plans or contracts is read, and no other project's team.
    */
   ensureSummaries: () => void;
+  /** The approval centre: the project list, and the registers / plan / contracts of only the projects that have an approval running. */
+  ensureForApprovals: () => void;
+  /** Reads the approval centre's projects again (after the cached reads were dropped). */
+  refreshForApprovals: () => void;
   /**
    * Reads one project only (its own fields and approval state), for the screen opened on it. No other project, and none of its parts
    * (team, plan, registers, contracts), is read: those come with ensureProjectSection when a tab needs them.
@@ -268,15 +273,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       // The newest comes first: that one is the project's current approval.
       for (const instance of found.value ?? []) if (!projectFlow.has(instance.subjectId)) projectFlow.set(instance.subjectId, instance);
 
-      // A project still "pending" whose approval is no longer running (decided, or withdrawn after a failure): the backend
-      // puts its state right, and that state is what is shown.
-      const stale = list.filter(p => p.approvalStatus === BackendApprovalStatus.PendingApproval
-        && (!projectFlow.has(p.id) || projectFlow.get(p.id)!.status !== WORKFLOW_IN_PROGRESS));
-      if (stale.length) {
-        const repaired = await Promise.all(stale.map(p => projectsApi.syncApproval(p.id)));
-        const byId = new Map(repaired.filter(r => r.ok && r.value).map(r => [r.value!.id, r.value!]));
-        list = list.map(p => byId.get(p.id) ?? p);
-      }
+      // A project left "pending" whose approval is no longer running is put right by the backend itself, all at once, when it
+      // serves the list (GET /api/portfolio/projects) - nothing is repaired here one project at a time.
     }
     return { list, membersByProject, projectFlow };
   }, [session]);
@@ -351,6 +349,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   const summaryLoaded = React.useRef(false);
   const [summariesLoaded, setSummariesLoaded] = React.useState(false);
   const [wantedSummaries, setWantedSummaries] = React.useState(false);
+  const [wantedApprovals, setWantedApprovals] = React.useState(false);
+  const [approvalsVersion, setApprovalsVersion] = React.useState(0);
   /** Which parts of which project have been read (key: project id), so a tab that opens again does not read them again. */
   const sectionsRead = React.useRef(new Map<string, Set<ProjectSection>>());
   /** Reads under way, by project and part: everyone asking for the same part waits for the same read. */
@@ -378,6 +378,44 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     return mapped;
   }, [session, readProjectList, buildProject]);
 
+  /**
+   * The approval centre's read: the list, then the details (registers, plan, contracts, team) of ONLY the projects that have an
+   * approval running - the number of requests does not depend on how many projects the organisation has.
+   */
+  const loadForApprovals = React.useCallback(async (): Promise<Project[] | null> => {
+    if (!session) return null;
+    const mine = ++loadSeq.current;
+    const who = identityRef.current;
+    const overtaken = () => mine !== loadSeq.current || who !== identityRef.current;
+    setLoading(true);
+    const listed = await readProjectList(false);
+    if (overtaken()) return null;
+    if (!listed) { setLoading(false); return null; }
+    const asked = await pendingApprovalProjectsApi.which(listed.list.map(p => p.id));
+    if (overtaken()) return null;
+    const waiting = new Set(asked.ok ? asked.value ?? [] : listed.list.map(p => p.id)); // cannot tell: read them all, as before
+    const pending = listed.list.filter(p => waiting.has(p.id));
+    const [details, team] = pending.length
+      ? await Promise.all([readDetails(pending), projectTeam.forProjects(pending.map(p => p.id))])
+      : [undefined, { ok: true, value: [] as BackendProjectMember[] }];
+    if (overtaken()) return null;
+    for (const member of team.value ?? []) listed.membersByProject.set(member.projectId, [...(listed.membersByProject.get(member.projectId) ?? []), member.userId]);
+    instanceByItem.current = new Map([
+      ...(details ? [...details.registers.instanceByItem, ...details.planning.instanceByItem, ...details.contracts.instanceByItem] : []),
+      ...[...listed.projectFlow.values()].map(i => [i.subjectId, i.id] as const)
+    ]);
+    if (details) setProgressUpdates(details.planning.progressUpdates);
+    if (details?.registers.error) setError(details.registers.error);
+    const mapped = listed.list.map(p => buildProject(p, listed, waiting.has(p.id) ? details : undefined));
+    sectionsRead.current = new Map(pending.map(p => [p.id, new Set<ProjectSection>(['team', 'planning', 'contracts', ...(Object.keys(REGISTER_SECTION_KEYS) as ProjectSection[])])]));
+    setProjects(mapped);
+    summaryLoaded.current = true;
+    setSummariesLoaded(true);
+    setLoadedOnce(true);
+    setLoading(false);
+    return mapped;
+  }, [session, readProjectList, readDetails, buildProject]);
+
   /** After a change to a project's own data while only the list is held: the list is read again; what was read of each project stays. */
   const refreshSummaries = React.useCallback(async (): Promise<Project[] | null> => {
     const mine = ++loadSeq.current;
@@ -401,6 +439,16 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
   // What puts unit names on projects (the organisation chart) is asked for by the loads themselves, so a page that only opens one of
   // them does not have to know.
   const ensureSummaries = React.useCallback(() => { directory.ensureAll(); setWantedSummaries(true); }, [directory.ensureAll]);
+  const ensureForApprovals = React.useCallback(() => { directory.ensureAll(); if (!loaded.current) setWantedApprovals(true); }, [directory.ensureAll]);
+  const refreshForApprovals = React.useCallback(() => {
+    directory.ensureAll();
+    // Back to the approval centre's shape: the list, and details of the projects with something waiting (a full read is not needed here).
+    loaded.current = false;
+    summaryLoaded.current = false;
+    setWanted(0);
+    setWantedApprovals(true);
+    setApprovalsVersion(v => v + 1);
+  }, [directory.ensureAll]);
 
   /** One project as the screens hold it (its own fields and approval state), or null when it cannot be read / is not visible. */
   const readOneProject = React.useCallback(async (projectId: string): Promise<Project | null> => {
@@ -569,16 +617,19 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
       setSingles(new Set());
       setSummariesLoaded(false);
       setWantedSummaries(false);
+      setWantedApprovals(false);
       loaded.current = false;
       setProjects([]);
       setWanted(0);
       setLoadedOnce(false);
     } else if (wanted && directory.ready) {
       void reload();
+    } else if (wantedApprovals && !summaryLoaded.current && directory.ready) {
+      void loadForApprovals();
     } else if (wantedSummaries && !summaryLoaded.current && directory.ready) {
       void loadSummaries();
     }
-  }, [session, reload, loadSummaries, directory.ready, wanted, wantedSummaries]);
+  }, [session, reload, loadSummaries, loadForApprovals, directory.ready, wanted, wantedSummaries, wantedApprovals, approvalsVersion]);
 
   // The AI notes on documents are the only thing still kept in this browser (see rememberLocalOnly).
   React.useEffect(() => {
@@ -836,6 +887,8 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     ensureLoaded,
     summariesLoaded,
     ensureSummaries,
+    ensureForApprovals,
+    refreshForApprovals,
     ensureProject,
     hasProject,
     ensureProjectSection,
@@ -964,7 +1017,7 @@ export const ProjectsProvider = ({ children }: { children: React.ReactNode }) =>
     ...planningOps,
     ...contractOps,
     progressUpdates
-  }), [loading, error, projects, reload, loadedOnce, ensureLoaded, summariesLoaded, ensureSummaries, ensureProject, hasProject, ensureProjectSection, load, tenantId, bodyOf, finish, registerOps, planningOps, contractOps, progressUpdates, refreshProjectList]);
+  }), [loading, error, projects, reload, loadedOnce, ensureLoaded, summariesLoaded, ensureSummaries, ensureForApprovals, refreshForApprovals, ensureProject, hasProject, ensureProjectSection, load, tenantId, bodyOf, finish, registerOps, planningOps, contractOps, progressUpdates, refreshProjectList]);
 
   // Its write functions run as user operations: processing screen, no double submit, success notice (operations/contextOperations.ts).
   const withProcessing = React.useMemo(() => withOperations(value, PROJECT_OPERATIONS), [value]);

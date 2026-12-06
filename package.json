@@ -11,7 +11,9 @@
     "theme:palette": "node scripts/theme-palette.mjs",
     "check:org-rules": "node --import tsx scripts/check-org-rules.ts",
     "check:org-tidy": "node --import tsx scripts/check-org-tidy.ts",
-    "check:org-mocks": "node --import tsx scripts/check-org-mocks.ts"
+    "check:org-mocks": "node --import tsx scripts/check-org-mocks.ts",
+    "check:fetch-patterns": "node --import tsx scripts/check-fetch-patterns.ts",
+    "test:unit": "node --import tsx --test services/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/vazirmatn": "^5.3.0",

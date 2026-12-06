@@ -149,6 +149,7 @@ export function createPlanningOps(deps: PlanningDeps) {
       if (replace) {
         const topLevel = existing.filter(a => !a.parentId || !existing.some(x => x.id === a.parentId));
         for (const activity of topLevel) {
+          // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
           const removed = await waterfall.deleteActivity(activity.id, true);
           if (!removed.ok) return settle(projectId, removed);
         }
@@ -157,14 +158,18 @@ export function createPlanningOps(deps: PlanningDeps) {
       const realId = new Map<string, string>();
       const pending = activities.filter(a => !existing.some(e => e.id === a.id) || replace);
       for (const activity of pending) {
+        // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
         const parentId = activity.parentId ? realId.get(activity.parentId) ?? (existing.some(e => e.id === activity.parentId) ? activity.parentId : null) : null;
+        // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
         const created = await waterfall.createActivity(tenant(), projectId, toActivityBody({ ...activity, parentId, isParent: false }, 'manual'));
         if (!created.ok || !created.value) return settle(projectId, created);
         realId.set(activity.id, created.value.id);
       }
       for (const activity of pending) {
+        // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
         const predecessor = activity.prerequisiteId ? realId.get(activity.prerequisiteId) ?? null : null;
         if (!predecessor) continue;
+        // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
         const linked = await waterfall.setPredecessor(tenant(), projectId, realId.get(activity.id)!, predecessor, dependencyCode(activity.prerequisiteType), Math.round(activity.lag || 0));
         if (!linked.ok) return settle(projectId, linked);
       }
@@ -226,14 +231,18 @@ export function createPlanningOps(deps: PlanningDeps) {
 
     /** Applies a whole list of tasks from the AI assistant: new ones are created, nothing is removed unless `replace` is set. */
     saveKanbanTasks: async (projectId: string, tasks: KanbanTask[], replace: boolean): Promise<ProjectOutcome> => {
+      // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
       const existing = deps.getProject(projectId)?.kanbanTasks ?? [];
       if (replace) {
         for (const task of existing) {
+          // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
           const removed = await agile.deleteTask(task.id);
+          // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
           if (!removed.ok) return settle(projectId, removed, true);
         }
       }
       for (const task of tasks.filter(t => replace || !existing.some(e => e.id === t.id))) {
+        // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
         const created = await agile.createTask(tenant(), projectId, toTaskBody(task));
         if (!created.ok) return settle(projectId, created, true);
       }
@@ -242,11 +251,13 @@ export function createPlanningOps(deps: PlanningDeps) {
 
     /** A project just created with its plan already filled in (the AI assistant): sprints, tasks and activities are saved with it. */
     syncNewProjectPlan: async (projectId: string, source: Project): Promise<ProjectOutcome> => {
+      // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
       let result: Result = { ok: true };
       if (source.type === 'agile') {
         if (source.sprintCount) result = await agile.setSprintCount(tenant(), projectId, source.sprintCount);
         for (const task of source.kanbanTasks ?? []) {
           if (!result.ok) break;
+          // fetch-ok: writes that follow the user's edit of one plan, in order (each depends on the one before)
           result = await agile.createTask(tenant(), projectId, toTaskBody(task));
         }
       } else if ((source.schedule ?? []).length) {
