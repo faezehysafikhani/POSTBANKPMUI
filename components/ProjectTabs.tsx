@@ -5,6 +5,7 @@ import { User, Project, ProjectRisk, ProjectStakeholder, getStakeholderStrategy,
 import { pickCalendar, getISODateString, calculateScheduleTreeAndProgress, formatDate, toPersianDigits, exportDashboardToLandscapePdf } from '../utils';
 import { ActivityDetailsModal, GanttChartModal, WBSModal, ProgressChartModal, KanbanTaskModal, KanbanHistoryModal, TabItemHistoryModal, ApprovalCommentModal, ActionModal, AgileProgressChartModal } from './Modals';
 import { ProgressBar } from './Indicators';
+import { ProgressReportStatusButton, latestReportsByActivity } from './approvalStatus/ProgressReportStatus';
 import { MsProjectImportModal } from './MsProjectImportModal';
 import { MsProjectExportModal } from './MsProjectExportModal';
 import { createPortal } from 'react-dom';
@@ -12,7 +13,6 @@ import { useProjects } from '../directory/ProjectsContext';
 import { toUiPlan } from '../services/backend/planningMappers';
 import { addActivity as addWorkingActivity, applyChangeSet, buildChangeSet, createWorkingCopy, isDirty as isWorkingCopyDirty, mergeProgress, recalculate, removeActivity as removeWorkingActivity } from '../services/schedule/scheduleWorkingCopy';
 import type { WorkingCopy } from '../services/schedule/scheduleWorkingCopy';
-import { ScheduleChangeReviewModal } from './ScheduleChangeReviewModal';
 import { applyUiEdit, EDITABLE_FIELDS } from '../services/schedule/uiEdits';
 export { ProjectContractsTab, ProjectInvoicesTab, ContractModal, InvoiceModal } from './ProjectContractInvoicesTabs';
 export { ProjectSettingsTab } from './ProjectSettingsTab';
@@ -1258,7 +1258,7 @@ export const ProjectDocumentsTab = ({ documents, users, onEdit, onDelete, isRead
         })
         : React.createElement("tr", null, React.createElement("td", { colSpan: 9 + (hideApprovalStatus ? 0 : 1), style: { textAlign: 'center' } }, t('noDocuments')))))));
 };
-export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = false, currentUser, saveRef, onDirtyChange, onSavingChange, onApprovalSubjectChange }: {
+export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = false, currentUser, saveRef, onDirtyChange, onSavingChange }: {
     project: Project;
     users: User[];
     calendars: any[];
@@ -1269,7 +1269,6 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
     /** Tells the page whether the working copy holds edits that were not saved (so leaving the tab can warn). */
     onDirtyChange?: (dirty: boolean) => void;
     onSavingChange?: (saving: boolean) => void;
-    onApprovalSubjectChange?: (revisionId: string | null) => void;
 }): ReactElement => {
     const { t, language } = useContext(LocalizationContext);
     // The working copy: every structural edit lives here until the toolbar's save sends them as one change set. `copy` is null until the
@@ -1277,8 +1276,6 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
     const [copy, setCopy] = useState<WorkingCopy | null>(null);
     const [loadFailure, setLoadFailure] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
-    const [proposalOpen, setProposalOpen] = useState(false);
-    const [progressOverrides, setProgressOverrides] = useState<Record<string, number>>({});
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({ "project-root": true });
     const [selectedWbsLevel, setSelectedWbsLevel] = useState<number>(1);
     const [ganttModalOpen, setGanttModalOpen] = useState(false);
@@ -1299,8 +1296,8 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
     // of every parent and of the project root). A copy that cannot be calculated (a loop in the links) keeps the last good schedule.
     const recalculated = useMemo(() => (copy ? recalculate(copy) : null), [copy]);
     const localSchedule = useMemo<ProjectActivity[]>(
-        () => (recalculated ? toUiPlan(recalculated.plan).schedule : project.schedule || []).map(a => (progressOverrides[a.id] !== undefined ? { ...a, actualProgress: progressOverrides[a.id] } : a)),
-        [recalculated, project.schedule, progressOverrides]);
+        () => recalculated ? toUiPlan(recalculated.plan).schedule : project.schedule || [],
+        [recalculated, project.schedule]);
     const processedSchedule = useMemo(() => {
         const projectWithLocalSchedule = { ...project, schedule: localSchedule };
         const { rootNode } = calculateScheduleTreeAndProgress(projectWithLocalSchedule, projectCalendar, project.weightingType, project.plannedProgressType);
@@ -1361,14 +1358,11 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
     projectRef.current = project;
     const copyRef = useRef(copy);
     copyRef.current = copy;
-    const locked = !!copy?.base.pending;
     const dirtyCopy = !!copy && isWorkingCopyDirty(copy);
-    // Every structural edit is refused (here and on the backend) while the schedule is with the approvers, before it has been read, or while saving.
-    const structuralReadOnly = isReadOnly || locked || !copy || saving;
+    // The schedule is saved directly by its owner and manager (the backend refuses anyone else); nothing here waits for approval.
+    const structuralReadOnly = isReadOnly || !copy || saving;
     useEffect(() => { onDirtyChange?.(dirtyCopy); }, [dirtyCopy, onDirtyChange]);
     useEffect(() => { onSavingChange?.(saving); }, [saving, onSavingChange]);
-    const approvalRevisionId = copy?.base.pending?.id ?? copy?.base.lastUnapplied?.id ?? null;
-    useEffect(() => { onApprovalSubjectChange?.(approvalRevisionId); }, [approvalRevisionId, onApprovalSubjectChange]);
     useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
     const report = (outcome: {
         ok: boolean;
@@ -1404,39 +1398,10 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         }
         void loadPlan();
     }, [project.schedule, loadPlan]);
-    // Actual progress is reported through its own path (a direct correction by the people allowed to make it); it is not part of the
-    // schedule's change set and is not held back by the lock.
-    const progressTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-    const progressValues = useRef(new Map<string, number>());
-    const commitProgress = useCallback(async (id: string) => {
-        const value = progressValues.current.get(id);
-        progressValues.current.delete(id);
-        progressTimers.current.delete(id);
-        if (value === undefined)
-            return;
-        ownRefresh.current = true;
-        const outcome = await registers.setActivityActualProgress(projectRef.current.id, id, value);
-        ownRefresh.current = false;
-        report(outcome);
-        setProgressOverrides(prev => { const { [id]: _gone, ...rest } = prev; return rest; });
-        await loadPlan();
-    }, [registers, loadPlan]);
-    const flushProgress = useCallback(async () => {
-        const ids = [...progressValues.current.keys()];
-        ids.forEach(id => { const timer = progressTimers.current.get(id); if (timer) clearTimeout(timer); });
-        for (const id of ids)
-            await commitProgress(id);
-    }, [commitProgress]);
     const handleUpdate = (id: string, field: keyof ProjectActivity, value: any) => {
-        if (field === 'actualProgress') {
-            setProgressOverrides(prev => ({ ...prev, [id]: value }));
-            progressValues.current.set(id, value);
-            const timer = progressTimers.current.get(id);
-            if (timer)
-                clearTimeout(timer);
-            progressTimers.current.set(id, setTimeout(() => void commitProgress(id), 600));
+        // The official actual progress is never edited here: it changes only when a report of the person responsible is approved.
+        if (field === 'actualProgress')
             return;
-        }
         if (structuralReadOnly || !EDITABLE_FIELDS.includes(field))
             return;
         setCopy(prev => (prev ? applyUiEdit(prev, id, field, value, (project.weightingType ?? 'manual') === 'manual') : prev));
@@ -1480,11 +1445,10 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         });
         setDetailsModalActivity(null);
     };
-    // The toolbar's save: everything changed since the plan was read goes to the backend as ONE change set. The backend decides - by the
-    // project's own workflow settings - whether it is applied at once or sent to the approvers (and the schedule is locked meanwhile).
+    // The toolbar's save: everything changed since the plan was read goes to the backend as ONE change set. It is saved directly (only the project's
+    // owner and manager may; the backend refuses anyone else) - the schedule never goes through the approval workflow.
     // Nothing changed: nothing is sent.
     const saveSchedule = useCallback(async (): Promise<boolean> => {
-        await flushProgress();
         const current = copyRef.current;
         if (!current || saving)
             return false;
@@ -1504,34 +1468,19 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
             ownRefresh.current = false;
             void appAlert(outcome.message || (language === 'fa' ? 'ذخیره‌ی زمان‌بندی انجام نشد.' : 'The schedule could not be saved.'));
             // The schedule was locked or changed by someone else meanwhile: read it again for the banner / the new version; the edits stay.
-            if (outcome.code === 'schedule.pending_approval' || outcome.code === 'schedule.stale')
+            if (outcome.code === 'schedule.stale')
                 void loadPlan();
             return false;
         }
         const result = outcome.response;
         setCopy(createWorkingCopy(result.plan));
-        const sent = result.outcome === 2 || result.outcome === 'SubmittedForApproval';
         const unchanged = result.outcome === 0 || result.outcome === 'Unchanged';
-        void appAlert(unchanged
-            ? 'تغییری برای ذخیره وجود نداشت.'
-            : sent
-                ? 'تغییرات زمان‌بندی پروژه ذخیره و برای تأیید ارسال شد.'
-                : 'تغییرات زمان‌بندی پروژه با موفقیت ذخیره شد.');
+        void appAlert(unchanged ? 'تغییری برای ذخیره وجود نداشت.' : 'تغییرات زمان‌بندی پروژه با موفقیت ذخیره شد.');
         return true;
-    }, [registers, flushProgress, saving, language, loadPlan]);
+    }, [registers, saving, language, loadPlan]);
     if (saveRef)
         saveRef.current = saveSchedule;
     useEffect(() => () => { if (saveRef) saveRef.current = null; }, [saveRef]);
-    // A refused proposal is kept (with the reason) so it can be put back, corrected and sent again.
-    const restoreRefused = async () => {
-        const refused = copyRef.current?.base.lastUnapplied;
-        if (!refused || !copyRef.current)
-            return;
-        const loaded = await registers.loadScheduleRevision(refused.id);
-        if (!loaded.ok || !loaded.revision)
-            return void appAlert(loaded.message || 'بازیابی انجام نشد.');
-        setCopy(prev => (prev ? applyChangeSet(prev, loaded.revision!.changes) : prev));
-    };
     const reloadDiscarding = async () => {
         if (dirtyCopy && !await appConfirm('تغییرات ذخیره‌نشده‌ی شما کنار گذاشته می‌شود و آخرین نسخه‌ی زمان‌بندی بارگذاری می‌شود. ادامه می‌دهید؟'))
             return;
@@ -1550,11 +1499,7 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         dive(processedSchedule);
         return list;
     }, [processedSchedule]);
-    const isAdmin = currentUser?.role === 'Admin';
-    const isPM = !!(currentUser && (String(project.projectManagerId) === String(currentUser.id) || String(project.ownerId || 1) === String(currentUser.id)));
-    const isScheduleWorkflowActive = project.tabWorkflows?.schedule !== false;
-    // Admin can edit actualProgress if workflow active or inactive. PM can edit ONLY if workflow is inactive. Team members cannot edit.
-    const canEditActualProgress = !isReadOnly && (isScheduleWorkflowActive ? isAdmin : (isAdmin || isPM));
+    const reportsByActivity = useMemo(() => latestReportsByActivity(registers.progressUpdates, project.id), [registers.progressUpdates, project.id]);
     const activityForModal = useMemo(() => {
         if (!detailsModalActivity)
             return null;
@@ -1640,25 +1585,7 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
                     React.createElement(ProgressBar, { value: task.plannedProgress || 0, type: 'planned' }) :
                     `${language === 'fa' ? toPersianDigits(Math.round(task.plannedProgress || 0)) : Math.round(task.plannedProgress || 0)}%`), React.createElement("td", null, task.id === 'project-root' ?
                     React.createElement(ProgressBar, { value: task.actualProgress || 0, type: 'actual' }) :
-                    (canEditActualProgress && !task.isParent) ?
-                        React.createElement("input", {
-                            type: language === 'fa' ? "text" : "number",
-                            min: 0,
-                            max: 100,
-                            value: language === 'fa' ? toPersianDigits(task.actualProgress ?? '') : (task.actualProgress ?? ''),
-                            onChange: (e: ChangeEvent<HTMLInputElement>) => {
-                                const val = e.target.value;
-                                const engVal = val.replace(/[۰-۹]/g, d => String(['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'].indexOf(d)));
-                                const parsed = parseInt(engVal.replace(/[^0-9]/g, '')) || 0;
-                                if (parsed > 100 || parsed < 0)
-                                    void appAlert(language === 'fa' ? 'مقدار باید بین ۰ تا ۱۰۰ باشد؛ به نزدیک‌ترین حد مجاز ثبت شد.' : 'The value must be between 0 and 100; the nearest allowed value was used.');
-                                handleUpdate(task.id, 'actualProgress', Math.min(100, Math.max(0, parsed)));
-                            },
-                            className: "short-input",
-                            style: { width: '60px', textAlign: 'center' },
-                            disabled: isReadOnly
-                        }) :
-                        `${language === 'fa' ? toPersianDigits(Math.round(task.actualProgress || 0)) : Math.round(task.actualProgress || 0)}%`), React.createElement("td", { className: "action-cell" }, task.id !== 'project-root' && React.createElement(Fragment, null, React.createElement("button", { onClick: () => setDetailsModalActivity(task), className: "action-icon", title: t('activityDetails') }, React.createElement("span", { className: "material-symbols-outlined" }, "info")), !structuralReadOnly && React.createElement("button", { onClick: () => handleAddActivity(task.id), className: "action-icon add-sub-item-icon", title: t('addSubActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "add_task")), !structuralReadOnly && React.createElement("button", { onClick: () => handleDeleteActivity(task.id), className: "action-icon delete", title: t('deleteActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "delete"))))));
+                        `${language === 'fa' ? toPersianDigits(Math.round(task.actualProgress || 0)) : Math.round(task.actualProgress || 0)}%`), React.createElement("td", { className: "action-cell" }, task.id !== 'project-root' && React.createElement(Fragment, null, React.createElement("button", { onClick: () => setDetailsModalActivity(task), className: "action-icon", title: t('activityDetails') }, React.createElement("span", { className: "material-symbols-outlined" }, "info")), !task.isParent && React.createElement(ProgressReportStatusButton, { key: "report-status", report: reportsByActivity.get(task.id), projectId: project.id, projectName: project.name, activityName: task.name, responsibleName: teamMembers.find(m => m.id === task.assignedToId)?.username }), !structuralReadOnly && React.createElement("button", { onClick: () => handleAddActivity(task.id), className: "action-icon add-sub-item-icon", title: t('addSubActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "add_task")), !structuralReadOnly && React.createElement("button", { onClick: () => handleDeleteActivity(task.id), className: "action-icon delete", title: t('deleteActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "delete"))))));
             if (isExpanded && task.children) {
                 // A following sibling keeps this branch running through the entire visible subtree.
                 if (depth > 0 && hasNextSibling)
@@ -1671,23 +1598,16 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         renderSiblings(processedSchedule, 0);
         return rows;
     };
-    const refused = copy?.base.lastUnapplied ?? null;
     const banners = [
         loadFailure ? React.createElement("div", { key: "load", className: "info-banner", role: "alert", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' } },
             loadFailure, " ", React.createElement("button", { type: "button", className: "action-button", onClick: () => void loadPlan() }, language === 'fa' ? 'تلاش دوباره' : 'Retry')) : null,
-        locked ? React.createElement("div", { key: "lock", className: "info-banner", role: "status", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e' } },
-            'تغییرات زمان‌بندی پروژه در انتظار تأیید است. تا پایان فرآیند تأییدات، امکان تغییر زمان‌بندی وجود ندارد.', ' ',
-            React.createElement("button", { type: "button", className: "action-button", onClick: () => setProposalOpen(true) }, 'مشاهده تغییرات پیشنهادی')) : null,
-        !locked && refused ? React.createElement("div", { key: "refused", className: "info-banner", role: "status", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' } },
-            React.createElement("span", null, `آخرین تغییرات زمان‌بندی تأیید نشد${refused.decisionComment ? `: ${refused.decisionComment}` : '.'} زمان‌بندی تأییدشده‌ی قبلی برقرار است.`),
-            !structuralReadOnly ? React.createElement("button", { type: "button", className: "action-button", onClick: () => void restoreRefused() }, 'بازیابی تغییرات ردشده و اصلاح') : null) : null,
         recalculated?.error ? React.createElement("div", { key: "calc", className: "info-banner", role: "alert", style: { margin: '0 0 1rem', padding: '0.75rem 1rem', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b' } },
             language === 'fa' ? 'با تغییرات فعلی، زمان‌بندی قابل محاسبه نیست (مثلاً وابستگی حلقوی). پیش از ذخیره اصلاح کنید.' : recalculated.error) : null,
         dirtyCopy ? React.createElement("div", { key: "dirty", className: "info-banner", role: "status", style: { margin: '0 0 1rem', padding: '0.5rem 1rem', borderRadius: '10px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' } },
             React.createElement("span", null, 'تغییرات زمان‌بندی هنوز ذخیره نشده است؛ با دکمه‌ی ذخیره‌ی بالای صفحه ذخیره کنید.'),
             React.createElement("button", { type: "button", className: "action-button", onClick: () => void reloadDiscarding() }, 'کنار گذاشتن تغییرات')) : null,
     ];
-    return (React.createElement("div", null, ...banners, proposalOpen && copy?.base.pending && React.createElement(ScheduleChangeReviewModal, { revisionId: copy.base.pending.id, projectId: project.id, users, onClose: () => setProposalOpen(false) }), activityForModal && React.createElement(ActivityDetailsModal, {
+    return (React.createElement("div", null, ...banners, activityForModal && React.createElement(ActivityDetailsModal, {
         activity: activityForModal,
         allActivities: flatProcessedSchedule,
         onSave: handleSaveActivityDetails,

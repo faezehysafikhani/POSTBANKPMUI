@@ -3,7 +3,6 @@ import React, { useState, useContext, useEffect, useMemo, useRef, FormEvent, Cha
 import { LocalizationContext } from '../context';
 import { User, Project, ProjectActivity, KanbanTask, ProgressUpdate, EnrichedTask, KanbanStatus, UserRole, TranslationKey, ProgressUpdateStatus, TaskPriority, EnrichedKanbanTask, ActionItem, WorkStatus, Delegation, ProjectApprovalRecord, WorkflowEntityType } from '../types';
 import { useGovernance } from '../directory/GovernanceContext';
-import { ScheduleChangeReviewModal } from '../components/ScheduleChangeReviewModal';
 import { TaskSubmissionModal, ActivityHistoryModal, KanbanStatusUpdateModal, KanbanHistoryModal, ProjectHistoryModal, ActionStatusUpdateModal, ActionHistoryModal, ApprovalHistoryModal, DelegationModal, MyDelegationsModal, ApprovalCommentModal, TabItemHistoryModal } from '../components/Modals';
 import { formatDate, formatDateTime, toPersianDigits, getISODateString, getISODateTimeString } from '../utils';
 import { ApprovalStatusButton } from '../components/approvalStatus/ApprovalStatusButton';
@@ -11,7 +10,8 @@ import { useProjects } from '../directory/ProjectsContext';
 import { useActions } from '../directory/ActionsContext';
 import { approvals } from '../services/backend/registers';
 import { approvalCenterItemsApi, BackendApprovalCenterItem, BackendApprovalCenterItems } from '../services/backend/approvalStatus';
-import { taskCenterApi, BackendTaskCenter, toEnrichedActivity, toEnrichedTask, toRowAction, uiResponseStatusOf } from '../services/backend/taskCenter';
+import { ProgressReportStatusButton } from '../components/approvalStatus/ProgressReportStatus';
+import { taskCenterApi, BackendTaskCenterReport, BackendTaskCenter, toEnrichedActivity, toEnrichedTask, toRowAction, uiResponseStatusOf } from '../services/backend/taskCenter';
 import { agile, waterfall } from '../services/backend/planning';
 import { actionsApi } from '../services/backend/actions';
 import { riskResponses } from '../services/backend/registers';
@@ -350,8 +350,13 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
         if (!submissionModalTask)
             return;
         const task = submissionModalTask;
+        const value = Number(progressValues[task.id]);
+        if (!Number.isFinite(value) || value < 0 || value > 100) {
+            void appAlert(language === 'fa' ? 'درصد پیشرفت باید عددی بین ۰ تا ۱۰۰ باشد.' : 'Progress must be a number between 0 and 100.');
+            return;
+        }
         setSubmissionModalTask(null);
-        const sent = await waterfall.submitReport(tenantId, task.projectId, task.id, progressValues[task.id] || 0, submissionComment || null, documentName ?? null);
+        const sent = await waterfall.submitReport(tenantId, task.projectId, task.id, value, submissionComment || null, documentName ?? null);
         await afterChange(sent, t('progressUpdated'));
     };
     const handleAgileStatusChangeClick = (task: EnrichedKanbanTask) => {
@@ -481,6 +486,25 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     const taskPriorityTranslations: Record<TaskPriority, TranslationKey> = {
         'Low': 'low', 'Medium': 'medium', 'High': 'high'
     };
+    // What the person responsible sees of an activity beyond the input: the weight, the planned and the last OFFICIAL progress, the comment of
+    // the last report and - when it was refused - the reason, with the shared approval-status button when the report entered the workflow.
+    const renderReportFacts = (task: any) => {
+        const report = task.report as BackendTaskCenterReport | null;
+        const fa = language === 'fa';
+        const num = (v: number) => (fa ? toPersianDigits(Math.round(v * 100) / 100) : String(Math.round(v * 100) / 100));
+        const update = report ? {
+            id: report.id, activityId: task.id, projectId: task.projectId, submittedBy: '', submittedProgress: report.submittedProgress,
+            officialProgressAtSubmission: undefined, submissionComment: report.comment ?? undefined, submissionDate: report.submittedAtUtc,
+            status: report.status === 'PendingApproval' ? 'Pending Approval' : report.status === 'Rejected' ? 'Rejected' : 'Approved',
+            reviewComment: report.rejectionReason ?? undefined, hasWorkflow: true
+        } as ProgressUpdate : null;
+        return React.createElement("div", { className: "task-report-facts", style: { display: 'flex', flexDirection: 'column', gap: '0.15rem', fontSize: '0.8rem' } },
+            React.createElement("span", null, `${fa ? 'وزن' : 'Weight'}: ${num(task.weight ?? 0)} | ${fa ? 'پیشرفت برنامه‌ای' : 'Planned'}: ${num(task.plannedProgress ?? 0)}٪ | ${fa ? 'آخرین پیشرفت تأییدشده' : 'Last approved'}: ${num(task.actualProgress ?? 0)}٪`),
+            report && report.status === 'PendingApproval' ? React.createElement("span", null, `${fa ? 'پیشرفت ارسال‌شده (در انتظار تأیید)' : 'Submitted (pending)'}: ${num(report.submittedProgress)}٪`) : null,
+            report?.comment ? React.createElement("span", null, `${fa ? 'توضیح' : 'Comment'}: ${report.comment}`) : null,
+            report?.status === 'Rejected' && report.rejectionReason ? React.createElement("span", { style: { color: '#b91c1c' } }, `${fa ? 'دلیل رد' : 'Rejection reason'}: ${report.rejectionReason}`) : null,
+            update ? React.createElement(ProgressReportStatusButton, { report: update, projectId: task.projectId, projectName: task.projectName, activityName: task.name, responsibleName: currentUser?.username }) : null);
+    };
     const renderSubgroupTable = (items: TaskCenterItem[]) => {
         return React.createElement("div", { className: "table-responsive" }, React.createElement("table", { className: "tab-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, t('activityDescription')), React.createElement("th", null, language === 'fa' ? 'نوع / بخش' : 'Type / Tab'), React.createElement("th", null, language === 'fa' ? 'پروژه' : 'Project'), React.createElement("th", null, t('startDate')), React.createElement("th", null, t('endDate')), React.createElement("th", null, t('approver')), React.createElement("th", null, t('status')), React.createElement("th", null, t('actions')))), React.createElement("tbody", null, items.map(item => {
             const isDelegatee = item.delegatedToMe;
@@ -500,7 +524,7 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
                 value: progressValues[item.rawItem.id] || 0,
                 onChange: (e) => handleProgressChange(item.rawItem.id, e.target.value),
                 disabled: item.rawItem.submissionStatus === 'Pending Approval'
-            }), React.createElement("span", null, "%")), React.createElement("span", { className: `status-badge ${statusClasses[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'status-unsubmitted'}` }, t(statusTranslations[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'unsubmitted')))) : item.originalType === 'agile' ? (React.createElement("div", { className: "status-cell" }, React.createElement("span", { className: `status-badge ${statusClasses[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'status-unsubmitted'}` }, item.rawItem.submissionStatus === 'Unsubmitted' ? t(kanbanStatusTranslations[item.rawItem.status as KanbanStatus] || 'toDo') : t(statusTranslations[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'unsubmitted')))) : item.originalType === 'risk_response' ? (React.createElement("span", { className: `status-badge ${item.rawItem.isPending ? 'status-pending' : (item.rawItem.status === 'Completed' ? 'status-approved' : 'status-unsubmitted')}` }, item.rawItem.isPending ? (language === 'fa' ? 'در انتظار صحه گذاری' : 'Pending Verification') : t(workStatusTranslations[item.rawItem.status as WorkStatus] || 'planning'))) : (React.createElement("span", { className: `status-badge ${item.rawItem.isPending ? 'status-pending' : 'status-approved'}` }, item.rawItem.isPending ? t('pendingApproval') : t(workStatusTranslations[item.rawItem.status as WorkStatus] || 'planning')))), React.createElement("td", { className: "action-cell" },
+            }), React.createElement("span", null, "%")), React.createElement("span", { className: `status-badge ${statusClasses[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'status-unsubmitted'}` }, t(statusTranslations[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'unsubmitted')), renderReportFacts(item.rawItem))) : item.originalType === 'agile' ? (React.createElement("div", { className: "status-cell" }, React.createElement("span", { className: `status-badge ${statusClasses[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'status-unsubmitted'}` }, item.rawItem.submissionStatus === 'Unsubmitted' ? t(kanbanStatusTranslations[item.rawItem.status as KanbanStatus] || 'toDo') : t(statusTranslations[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'unsubmitted')))) : item.originalType === 'risk_response' ? (React.createElement("span", { className: `status-badge ${item.rawItem.isPending ? 'status-pending' : (item.rawItem.status === 'Completed' ? 'status-approved' : 'status-unsubmitted')}` }, item.rawItem.isPending ? (language === 'fa' ? 'در انتظار صحه گذاری' : 'Pending Verification') : t(workStatusTranslations[item.rawItem.status as WorkStatus] || 'planning'))) : (React.createElement("span", { className: `status-badge ${item.rawItem.isPending ? 'status-pending' : 'status-approved'}` }, item.rawItem.isPending ? t('pendingApproval') : t(workStatusTranslations[item.rawItem.status as WorkStatus] || 'planning')))), React.createElement("td", { className: "action-cell" },
             // History button
             React.createElement("button", {
                 onClick: () => void openHistory(item),
@@ -679,20 +703,6 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     })))));
 };
 // --- ApprovalCenterPage ---
-type ProposalBrief = { projectId: string; added: number; changed: number; removed: number };
-// What the approval centre has learned about proposed schedule changes, kept per signed-in user so that leaving and re-entering the page
-// (or React mounting it twice) does not ask again; a different user starts empty.
-let proposalStoreOwner = '';
-let proposalStore: { asked: Set<string>; known: Record<string, ProposalBrief> } = { asked: new Set(), known: {} };
-const proposalStoreFor = (userId: string) => {
-    if (userId && userId !== proposalStoreOwner) {
-        // The first user to appear keeps what an anonymous first render started; a different user starts empty.
-        if (proposalStoreOwner)
-            proposalStore = { asked: new Set(), known: {} };
-        proposalStoreOwner = userId;
-    }
-    return proposalStore;
-};
 export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, currentUser, setApprovalCommentModalState, onNavigate, allProcessedActivities, setProjects }: {
     progressUpdates: ProgressUpdate[];
     projects: Project[];
@@ -1004,29 +1014,6 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
     }, [progressUpdates, projects, users, currentUser]);
     // Proposed schedule changes waiting for the user: one approval per saved change set (the whole set is decided as one unit). The inbox
     // names the proposal only by id, so each is read to learn its project.
-    const [scheduleProposals, setScheduleProposals] = useState<Record<string, ProposalBrief>>(() => proposalStoreFor(String(currentUser?.id ?? '')).known);
-    const [scheduleReview, setScheduleReview] = useState<{ revisionId: string; projectId: string; instanceId: string } | null>(null);
-    const proposalStore = proposalStoreFor(String(currentUser?.id ?? ''));
-    const scheduleInbox = useMemo(() => governance.inbox.filter(i => i.subjectType === 'ProjectSchedule' && mine(i.subjectId)), [governance.inbox, currentUser]);
-    useEffect(() => {
-        let alive = true;
-        const missing = scheduleInbox.filter(i => !scheduleProposals[i.subjectId] && !proposalStore.asked.has(i.subjectId));
-        if (missing.length === 0)
-            return;
-        missing.forEach(i => proposalStore.asked.add(i.subjectId));
-        (async () => {
-            // One request for every proposal in the list (not one per row).
-            const loaded = await registers.loadScheduleRevisionBriefs(missing.map(item => item.subjectId));
-            if (!loaded.ok)
-                return;
-            setScheduleProposals(prev => {
-                const next = { ...prev };
-                loaded.briefs.forEach(r => { next[r.id] = proposalStore.known[r.id] = { projectId: r.projectId, added: r.addedCount, changed: r.changedCount, removed: r.removedCount }; });
-                return next;
-            });
-        })();
-        return () => { alive = false; };
-    }, [scheduleInbox]);
     const pendingProjectApprovals = useMemo(() => {
         return projects
             .filter(p => p.approvalStatus === 'Pending Approval')
@@ -1156,24 +1143,6 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
                 rawItem: c
             });
         });
-        // 2b. Proposed schedule changes (one approval per saved change set)
-        scheduleInbox.forEach(instance => {
-            const proposal = scheduleProposals[instance.subjectId];
-            if (!proposal)
-                return;
-            const project = projects.find(p => p.id === proposal.projectId);
-            const submitter = users.find(u => String(u.id) === String(instance.submittedByUserId));
-            list.push({
-                id: `schedule-${instance.subjectId}`,
-                approvalType: 'schedule',
-                typeLabel: 'تغییرات زمان‌بندی',
-                projectName: project?.name || 'N/A',
-                projectId: proposal.projectId,
-                description: `${proposal.added} فعالیت افزوده، ${proposal.changed} تغییرکرده، ${proposal.removed} حذف‌شده`,
-                submitterName: submitter?.username || 'N/A',
-                rawItem: { revisionId: instance.subjectId, projectId: proposal.projectId, instanceId: instance.id }
-            });
-        });
         // 3. Waterfall Schedule Updates
         pendingActivityApprovals.forEach(act => {
             list.push({
@@ -1252,7 +1221,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
                     : types?.length === 1 ? { type: types[0], id: String(subjectId) } : null;
         });
         return list.filter(item => !(item as any).dropped);
-    }, [centre.data, governance.inbox, pendingProjectApprovals, scheduleInbox, scheduleProposals, users, pendingCharterApprovals, pendingActivityApprovals, pendingKanbanApprovals, pendingActionStatusApprovals, pendingTabItems, projects, language]);
+    }, [centre.data, governance.inbox, pendingProjectApprovals, users, pendingCharterApprovals, pendingActivityApprovals, pendingKanbanApprovals, pendingActionStatusApprovals, pendingTabItems, projects, language]);
     const availableProjects = useMemo(() => {
         const set = new Set<string>();
         allApprovalItems.forEach(item => {
@@ -1445,7 +1414,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
     const renderServerActions = (item: ApprovalCenterItem) => {
         const row = item.server!;
         const review = (status: 'Approved' | 'Rejected') => setPendingTabItemReview({ projectId: row.projectId, tabId: item.approvalType, itemId: 0, status, title: item.description, typeLabel: item.typeLabel, instanceId: row.instanceId });
-        const decisions = row.canDecide && item.approvalType !== 'schedule' ? React.createElement(Fragment, null,
+        const decisions = row.canDecide ? React.createElement(Fragment, null,
             React.createElement("button", { onClick: () => review('Approved'), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')),
             React.createElement("button", { onClick: () => review('Rejected'), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject'))) : null;
         if (item.approvalType === 'project') {
@@ -1453,8 +1422,26 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
                 React.createElement("button", { onClick: () => handleViewProject({ id: row.projectId, name: row.projectName, type: row.projectType } as Project), className: "action-icon view", title: t('viewProject') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "visibility")),
                 decisions);
         }
-        if (item.approvalType === 'schedule') {
-            return row.canDecide ? React.createElement("button", { onClick: () => setScheduleReview({ revisionId: row.subjectId, projectId: row.projectId, instanceId: row.instanceId }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, 'بررسی و تصمیم‌گیری') : null;
+        if (row.subjectType === 'ActivityProgress') {
+            // The shared status window with the report's figures: official and proposed progress, the difference, the comment and the date.
+            const report = progressUpdates.find(u => u.id === row.subjectId);
+            const fa = language === 'fa';
+            const num = (v?: number) => (v === undefined ? '—' : `${toPersianDigits(Math.round(v * 100) / 100)}٪`);
+            const delta = report && report.submittedProgress !== undefined && report.officialProgressAtSubmission !== undefined ? report.submittedProgress - report.officialProgressAtSubmission : undefined;
+            const context = {
+                projectId: row.projectId, subjectType: 'ActivityProgress', subjectId: row.subjectId, subjectTitle: row.title,
+                details: [
+                    { label: fa ? 'پروژه' : 'Project', value: row.projectName },
+                    ...(report ? [
+                        { label: 'پیشرفت رسمی فعلی', value: num(report.officialProgressAtSubmission) },
+                        { label: 'پیشرفت پیشنهادی', value: num(report.submittedProgress) },
+                        { label: 'اختلاف', value: delta === undefined ? '—' : `${delta > 0 ? '+' : ''}${num(delta)}` },
+                        ...(report.submissionComment ? [{ label: 'توضیح', value: report.submissionComment }] : []),
+                        { label: 'تاریخ ارسال', value: formatDateTime(report.submissionDate, language) }
+                    ] : [])
+                ]
+            };
+            return React.createElement(Fragment, null, React.createElement(ApprovalStatusButton, { context, className: 'action-icon', compact: true }), decisions);
         }
         return decisions;
     };
@@ -1467,7 +1454,7 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
                 React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'project', id: item.rawItem.id, status: 'Rejected' }), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject'))))) : item.approvalType === 'charter' ? ((() => {
                 const proj = projects.find(p => p.id === item.rawItem.projectId);
                 return proj ? null : null;
-            })()) : item.approvalType === 'schedule' ? (React.createElement("button", { onClick: () => setScheduleReview(item.rawItem), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, 'بررسی و تصمیم‌گیری')) : item.approvalType === 'waterfall' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'activity', id: item.rawItem.activityId!, projectId: item.rawItem.projectId }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Approved' }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Rejected' }), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject')))) : item.approvalType === 'agile' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'kanban', id: item.rawItem.id, taskId: item.rawItem.taskId, projectId: item.rawItem.projectId }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Approved' }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Rejected' }), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject')))) : item.approvalType === 'action' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'action', id: item.rawItem.id, actionId: item.rawItem.actionId }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Approved' }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Rejected' }), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject')))) : (React.createElement(Fragment, null, React.createElement("button", {
+            })()) : item.approvalType === 'waterfall' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'activity', id: item.rawItem.activityId!, projectId: item.rawItem.projectId }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Approved' }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Rejected' }), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject')))) : item.approvalType === 'agile' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'kanban', id: item.rawItem.id, taskId: item.rawItem.taskId, projectId: item.rawItem.projectId }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Approved' }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Rejected' }), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject')))) : item.approvalType === 'action' ? (React.createElement(Fragment, null, React.createElement("button", { onClick: () => setHistoryModalInfo({ type: 'action', id: item.rawItem.id, actionId: item.rawItem.actionId }), className: "action-icon history", title: t('history') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Approved' }), className: "approve-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('approve')), React.createElement("button", { onClick: () => setApprovalCommentModalState({ type: 'progress', id: item.rawItem.id, status: 'Rejected' }), className: "reject-btn" } as React.HTMLAttributes<HTMLButtonElement>, t('reject')))) : (React.createElement(Fragment, null, React.createElement("button", {
                 onClick: () => {
                     const p = projects.find(proj => proj.id === item.rawItem.projectId);
                     let rawObj: any;
@@ -1554,12 +1541,10 @@ export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, 
         isRejected: pendingTabItemHistory.isRejected,
         users: users,
         onClose: () => setPendingTabItemHistory(null)
-    })), scheduleReview && React.createElement(ScheduleChangeReviewModal, {
-        revisionId: scheduleReview.revisionId, projectId: scheduleReview.projectId, instanceId: scheduleReview.instanceId, users,
-        onClose: () => setScheduleReview(null), onDecided: () => { void loadCentre(true); if (centre.data?.detailProjectIds.length) void governance.refreshInbox(); }
-    }), pendingTabItemReview && (React.createElement(ApprovalCommentModal, {
+    })), pendingTabItemReview && (React.createElement(ApprovalCommentModal, {
         title: `${language === 'fa' ? 'ثبت نظر و علت' : 'Review & Reason'} (${pendingTabItemReview.status === 'Approved' ? (language === 'fa' ? 'تایید' : 'Approve') : (language === 'fa' ? 'عدم تایید' : 'Reject')}) - ${pendingTabItemReview.typeLabel}`,
         initialComment: '',
+        reasonRequired: pendingTabItemReview.tabId === 'waterfall',
         status: pendingTabItemReview.status,
         onSave: (comment, overrideStatus) => {
             const finalStatus = overrideStatus || pendingTabItemReview.status;

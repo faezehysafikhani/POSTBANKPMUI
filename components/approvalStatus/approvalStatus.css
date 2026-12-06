@@ -33,3 +33,9 @@
 .aps-empty, .aps-error { padding: 1rem; text-align: center; color: var(--inactive-color); }
 .aps-error { color: var(--danger-color); }
 @media (max-width: 1000px) { .modal-content.aps-modal { width: 94vw; } }
+
+/* The per-activity progress-report status button takes the colour of the report's state. */
+.prs-status .action-icon { border-color: currentColor; }
+.prs-pending { color: #d97706; }
+.prs-rejected { color: #dc2626; }
+.prs-approved { color: #16a34a; }

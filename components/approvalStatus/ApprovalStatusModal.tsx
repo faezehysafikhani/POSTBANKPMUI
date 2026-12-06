@@ -12,6 +12,8 @@ export interface ApprovalStatusContext {
   subjectId: string;
   /** Shown in the title: «وضعیت تأیید: <subject>». */
   subjectTitle: string;
+  /** Extra facts about the thing under approval (label, value), shown first in the summary - e.g. the progress figures of a report. */
+  details?: { label: string; value: string }[];
 }
 
 const when = (value: string | null | undefined) => (value ? formatDateTime(value, 'fa') : '—');
@@ -132,6 +134,7 @@ export const ApprovalStatusModal = ({ context, onClose }: { context: ApprovalSta
               </label>)}
             <section className="aps-summary" aria-label="خلاصه">
               <div><span>عنوان</span><b>{context.subjectTitle}</b></div>
+              {context.details?.map(d => <div key={d.label}><span>{d.label}</span><b>{d.value}</b></div>)}
               <div><span>نوع گردش کار</span><b>{request.workflowScope === 'Project' ? 'اختصاصی پروژه' : 'عمومی'}</b></div>
               <div><span>وضعیت کلی</span><b className={`aps-status aps-st-${request.status}`}>{STATUS_FA[request.status]}</b></div>
               <div><span>ارسال‌کننده</span><b>{request.submittedByName ?? '—'}</b></div>

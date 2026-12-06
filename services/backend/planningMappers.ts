@@ -296,11 +296,15 @@ export function toUiReport(r: BackendProgressReport, instance: BackendInstance |
     submissionDate: r.submittedAtUtc,
     submissionComment: r.comment ?? undefined,
     documentName: r.documentName ?? undefined,
+    officialProgressAtSubmission: r.officialProgressAtSubmission,
+    hasWorkflow: !!instance,
     approvalHistory: [
       { action: 'Submitted', date: r.submittedAtUtc, actor: people.labelOf(r.submittedByUserId), comment: r.comment ?? undefined },
       ...historyOf(instance, people)
     ],
-    ...reviewOf(instance)
+    ...reviewOf(instance),
+    // The refusal's reason is kept on the report itself (the request's own decision is the fallback).
+    ...(r.approvalStatus === BackendApprovalStatus.Rejected && r.decisionComment ? { reviewComment: r.decisionComment } : {})
   };
 }
 

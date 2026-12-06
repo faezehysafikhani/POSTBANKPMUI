@@ -88,25 +88,6 @@ export function createPlanningOps(deps: PlanningDeps) {
       return { ok: true, response: saved.value };
     },
 
-    /** A proposed change set (for the approvers' diff and for restoring a refused one). */
-    loadScheduleRevision: async (revisionId: string): Promise<{ ok: boolean; revision?: BackendScheduleRevision; message?: string }> => {
-      const loaded = await waterfall.scheduleRevision(revisionId);
-      return loaded.ok && loaded.value ? { ok: true, revision: loaded.value } : { ok: false, message: persianText(loaded.error?.message) };
-    },
-
-    /** The summaries of several proposals in ONE request (the approval centre's rows), instead of one read per proposal. */
-    loadScheduleRevisionBriefs: async (revisionIds: string[]) => {
-      const loaded = await waterfall.scheduleRevisionBriefs(revisionIds);
-      return loaded.ok && loaded.value ? { ok: true, briefs: loaded.value } : { ok: false, briefs: [] as NonNullable<typeof loaded.value> };
-    },
-
-    /** The approvers' decision on a proposed schedule change: the whole change set is approved (and then applied) or refused as one unit. */
-    decideScheduleChange: async (projectId: string, instanceId: string, approve: boolean, comment?: string): Promise<ProjectOutcome> => {
-      const decided = approve ? await approvals.approve(instanceId, comment ?? null) : await approvals.reject(instanceId, comment ?? null);
-      await refreshPlan(projectId);
-      return decided.ok ? { ok: true } : fail(decided.error?.message, decided.error?.code);
-    },
-
     // ---------------------------------------------------------------------------- waterfall: activities
     /** Adds an activity (under `parentId`, or at the top). The backend places it after the others and calculates the rest. */
     addActivity: async (projectId: string, parentId: string | null, name: string): Promise<ProjectOutcome & { activityId?: string }> => {
@@ -129,10 +110,6 @@ export function createPlanningOps(deps: PlanningDeps) {
 
     deleteActivity: async (projectId: string, activityId: string): Promise<ProjectOutcome> =>
       settle(projectId, await waterfall.deleteActivity(activityId, true)),
-
-    /** A direct correction of how much is done (no report, no approval). */
-    setActivityActualProgress: async (projectId: string, activityId: string, progress: number): Promise<ProjectOutcome> =>
-      settle(projectId, await waterfall.setActualProgress(activityId, Math.round(Math.min(100, Math.max(0, progress)) * 100) / 100)),
 
     /** The weighting settings the backend answered with (saved together with the project's other settings): shown at once, nothing is requested. */
     applyWaterfallSettings: (projectId: string, saved: Parameters<typeof toUiWeighting>[0]): void => deps.patchProject(projectId, toUiWeighting(saved)),

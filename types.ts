@@ -562,6 +562,9 @@ export interface ProgressUpdate {
     currentStageIndex?: number;
     stageTitle?: string;
     approvalHistory?: ProjectApprovalRecord[];
+    /** A progress report: the official figure when it was sent, and whether it went through the approval workflow (a direct application has no request to show). */
+    officialProgressAtSubmission?: number;
+    hasWorkflow?: boolean;
 }
 
 export type WorkflowEntityType = 

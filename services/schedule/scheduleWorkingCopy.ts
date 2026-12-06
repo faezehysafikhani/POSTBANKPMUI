@@ -243,5 +243,5 @@ export function mergeProgress(copy: WorkingCopy, fresh: BackendPlan): WorkingCop
     const f = progress.get(a.id);
     return f ? { ...a, actualProgress: f.actualProgress, plannedProgress: f.plannedProgress } : a;
   };
-  return { base: { ...copy.base, pending: fresh.pending, lastUnapplied: fresh.lastUnapplied, activities: copy.base.activities.map(apply) }, activities: copy.activities.map(apply), dependencies: copy.dependencies };
+  return { base: { ...copy.base, activities: copy.base.activities.map(apply) }, activities: copy.activities.map(apply), dependencies: copy.dependencies };
 }

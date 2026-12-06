@@ -54,3 +54,13 @@ The settings of a project (approval chains, sections and contract/invoice access
 saves all of them in one transaction (or none). The answer replaces the local state - no re-read, no plan/registers/contracts reload.
 No section has a save button of its own; `e2e/project-settings-regression.cjs` and `services/networkContract.test.ts` guard this.
 
+
+## Progress reports (waterfall)
+
+- The schedule grid and the task centre never ask per row. The grid takes the project's reports from `progressUpdates` (ONE batched
+  `progress-submissions/for-projects` call per project); the task centre gets the latest report of every activity inside its single
+  `GET task-center` answer (`report`, `weight`, `plannedProgress`).
+- The shared «وضعیت تأیید» window (`ProgressReportStatusButton`) reads the real workflow only when it is opened
+  (`approval-status?subjectType=ActivityProgress`). The button is hidden for a report that never entered a workflow.
+- The official actual progress is read-only everywhere; it changes only when a report is approved (or applied at once when the project's
+  schedule workflow is off).

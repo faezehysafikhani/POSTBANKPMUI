@@ -22,6 +22,15 @@ export interface BackendTaskCenterItem {
   riskId: string | null;
   needsAttention: boolean;
   delegatedToMe: boolean;
+  weight?: number | null;
+  plannedProgress?: number | null;
+  /** The newest progress report of the activity (waterfall rows only). */
+  report?: BackendTaskCenterReport | null;
+}
+
+export interface BackendTaskCenterReport {
+  id: string; submittedProgress: number; status: 'PendingApproval' | 'Approved' | 'Rejected' | string;
+  comment: string | null; rejectionReason: string | null; submittedAtUtc: string; decidedAtUtc: string | null;
 }
 
 /** The whole task centre in one answer. */
@@ -60,7 +69,10 @@ export const toEnrichedActivity = (item: BackendTaskCenterItem): EnrichedTask =>
   projectName: item.projectName ?? '',
   parentActivityName: item.parentName ?? '-',
   approverName: item.approverName ?? 'N/A',
-  submissionStatus: item.isPending ? 'Pending Approval' : 'Unsubmitted',
+  submissionStatus: item.isPending ? 'Pending Approval' : item.report?.status === 'Rejected' ? 'Rejected' : 'Unsubmitted',
+  weight: item.weight ?? 0,
+  plannedProgress: item.plannedProgress ?? 0,
+  report: item.report ?? null,
   startDate: day(item.startDate) ?? '',
   endDate: day(item.endDate) ?? '',
   actualProgress: item.progress ?? 0,

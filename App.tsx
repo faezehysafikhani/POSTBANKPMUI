@@ -547,7 +547,8 @@ const AppContent = () => {
             return;
         // Reports on activities and requests on agile tasks; a rejection that still carries a confirmed figure is applied by the backend as well.
         if (update.activityId || update.taskId) {
-            const partial = status === 'Rejected' && !!options?.isPartialRejection && options.approvedProgress !== undefined;
+            // A refused report of an activity never changes its official progress (no partial refusal); only an agile task's request may carry one.
+            const partial = status === 'Rejected' && !!options?.isPartialRejection && options.approvedProgress !== undefined && !update.activityId;
             projectsState.decideUpdate(update.projectId!, update.id, status === 'Approved', comment, update.activityId && partial ? options!.approvedProgress : undefined, update.taskId && partial ? (options!.approvedProgress === 100 ? 'Done' : 'Doing') : undefined).then(outcome => setInfoModal(outcome.ok
                 ? { title: t('updateStatus'), message: partial && update.activityId
                         ? (language === 'fa'
@@ -801,7 +802,7 @@ const AppContent = () => {
             {currentUser && <SessionWatcher />}
             {null}
             {infoModal && <InfoModal title={infoModal.title} message={infoModal.message} onClose={() => setInfoModal(null)}/>}
-            {approvalCommentModalState && (<ApprovalCommentModal title={`${language === 'fa' ? 'ثبت نظر و علت' : 'Review & Reason'} (${approvalCommentModalState.status === 'Approved' ? (language === 'fa' ? 'تایید' : 'Approve') : (language === 'fa' ? 'عدم تایید' : 'Reject')}) - ${approvalCommentModalState.type === 'project' ? (language === 'fa' ? 'منشور پروژه' : 'Project charter') : (language === 'fa' ? 'پیشرفت' : 'Progress')}`} initialComment={approvalCommentModalState.initialComment} submittedProgress={progressUpdates.find(u => u.id === approvalCommentModalState.id)?.submittedProgress} allowApprovedProgress={allowApprovedProgress} status={approvalCommentModalState.status} onSave={handleSaveApprovalComment} onClose={() => setApprovalCommentModalState(null)}/>)}
+            {approvalCommentModalState && (<ApprovalCommentModal title={`${language === 'fa' ? 'ثبت نظر و علت' : 'Review & Reason'} (${approvalCommentModalState.status === 'Approved' ? (language === 'fa' ? 'تایید' : 'Approve') : (language === 'fa' ? 'عدم تایید' : 'Reject')}) - ${approvalCommentModalState.type === 'project' ? (language === 'fa' ? 'منشور پروژه' : 'Project charter') : (language === 'fa' ? 'پیشرفت' : 'Progress')}`} initialComment={approvalCommentModalState.initialComment} submittedProgress={progressUpdates.find(u => u.id === approvalCommentModalState.id)?.submittedProgress} allowApprovedProgress={allowApprovedProgress && !progressUpdates.find(u => u.id === approvalCommentModalState.id)?.activityId} reasonRequired={!!progressUpdates.find(u => u.id === approvalCommentModalState.id)?.activityId} status={approvalCommentModalState.status} onSave={handleSaveApprovalComment} onClose={() => setApprovalCommentModalState(null)}/>)}
         </div>);
 };
 export const App = () => {

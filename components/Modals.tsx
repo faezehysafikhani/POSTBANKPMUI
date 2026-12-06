@@ -38,11 +38,13 @@ export const InfoModal = ({ title, message, onClose }: {
     const { t } = useContext(LocalizationContext);
     return createPortal(React.createElement("dialog", { ref: (el: HTMLDialogElement | null) => { if (el && !el.open) { try { el.showModal(); } catch { /* already open */ } } }, onCancel: (e: React.SyntheticEvent) => { e.preventDefault(); onClose(); }, style: { position: "fixed", inset: 0, width: "100%", height: "100%", maxWidth: "none", maxHeight: "none", margin: 0, padding: 0, border: "none", background: "transparent", overflow: "visible" } }, React.createElement("div", { className: "modal-overlay", style: { zIndex: 100001 }, onClick: () => onClose() }, React.createElement("div", { className: "modal-content", onClick: (e: MouseEvent<HTMLDivElement>) => e.stopPropagation(), style: { maxWidth: '500px' } }, React.createElement("div", { className: "modal-header" }, React.createElement("h3", null, title), React.createElement("button", { onClick: onClose, className: "modal-close-button" }, React.createElement("span", { className: "material-symbols-outlined" }, "close"))), React.createElement("div", { className: "modal-body" }, React.createElement("p", null, message)), React.createElement("div", { className: "modal-footer" }, React.createElement("button", { onClick: onClose, className: "action-button" }, t('close')))))), document.body);
 };
-export const ApprovalCommentModal = ({ title, initialComment = '', submittedProgress, allowApprovedProgress = false, status, onSave, onClose }: {
+export const ApprovalCommentModal = ({ title, initialComment = '', submittedProgress, allowApprovedProgress = false, reasonRequired = false, status, onSave, onClose }: {
     title?: string;
     initialComment?: string;
     submittedProgress?: number;
     allowApprovedProgress?: boolean;
+    /** A refusal must say why (a progress report's): the button does nothing without a reason. */
+    reasonRequired?: boolean;
     status?: 'Approved' | 'Rejected';
     onSave: (comment: string, status: 'Approved' | 'Rejected', options?: {
         approvedProgress?: number;
@@ -63,6 +65,10 @@ export const ApprovalCommentModal = ({ title, initialComment = '', submittedProg
         }
     }, [submittedProgress]);
     const handleRejectClick = () => {
+        if (reasonRequired && !comment.trim()) {
+            void appAlert(language === 'fa' ? 'برای رد کردن، ثبت دلیل رد الزامی است.' : 'A reason is required to reject.');
+            return;
+        }
         if (allowApprovedProgress && submittedProgress !== undefined) {
             if (rejectionMode === 'partial') {
                 const parsed = Math.min(100, Math.max(0, parseFloat(confirmedProgress) || 0));

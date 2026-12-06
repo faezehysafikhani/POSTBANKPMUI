@@ -195,8 +195,6 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const [scheduleDirty, setScheduleDirty] = useState(false);
     const [savingSchedule, setSavingSchedule] = useState(false);
     // The schedule change set (pending, else the last refused) that has a real approval request; the status button needs its id.
-    const [scheduleSubjectId, setScheduleSubjectId] = useState<string | null>(null);
-    useEffect(() => { setScheduleSubjectId(null); }, [projectData.id]);
     const scheduleDirtyRef = useRef(false);
     scheduleDirtyRef.current = scheduleDirty;
     useEffect(() => {
@@ -849,8 +847,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                             currentUser: currentUser,
                             saveRef: scheduleSaveRef,
                             onDirtyChange: setScheduleDirty,
-                            onSavingChange: setSavingSchedule,
-                            onApprovalSubjectChange: setScheduleSubjectId
+                            onSavingChange: setSavingSchedule
                         }));
                     }
                 }
@@ -990,8 +987,6 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         if (!projectData.id || isTabLocked(activeTab, operational)) return null;
         if (activeTab === 'charter' && ['Pending Approval', 'Approved', 'Rejected'].includes(projectData.approvalStatus))
             return { projectId: projectData.id, subjectType: 'Project', subjectId: projectData.id, subjectTitle: `منشور پروژه ${projectData.name}` };
-        if (activeTab === 'schedule' && scheduleSubjectId)
-            return { projectId: projectData.id, subjectType: 'ProjectSchedule', subjectId: scheduleSubjectId, subjectTitle: `برنامه زمانی ${projectData.name}` };
         return null;
     })();
     const buildToolbar = (): ToolbarAction[] => {

@@ -111,8 +111,6 @@ export interface BackendPlan {
   schedule: BackendSchedule;
   /** The single-project plan only: what a save must quote, the lock, and what the browser needs to calculate like the server. */
   version?: string | null;
-  pending?: BackendScheduleRevisionSummary | null;
-  lastUnapplied?: BackendScheduleRevisionSummary | null;
   workingDaysFrom?: string | null;
   workingDays?: string | null;
   rollUpSummaryWeights?: boolean;
@@ -203,6 +201,11 @@ export interface BackendProgressReport {
   approvalStatus: number;
   submittedByUserId: string | null;
   submittedAtUtc: string;
+  officialProgressAtSubmission?: number;
+  decisionComment?: string | null;
+  decidedByUserId?: string | null;
+  decidedAtUtc?: string | null;
+  decisionStepOrder?: number | null;
 }
 
 export interface BackendAgileTask {
@@ -283,12 +286,10 @@ export const waterfall = {
   plan: (projectId: string) => api.get<BackendPlan>(`${wf}/schedule/plan${query({ projectId })}`),
   saveScheduleChanges: (body: SaveScheduleChangesBody) => api.post<SaveScheduleChangesResponse>(`${wf}/schedule/changes`, body),
   /** The summaries of many proposals in one call (project and counts), for lists of them. */
-  scheduleRevisionBriefs: (ids: string[]) => api.post<{ id: string; projectId: string; addedCount: number; changedCount: number; removedCount: number }[]>(`${wf}/schedule/revisions/summaries`, { ids }),
   scheduleRevision: (id: string) => api.get<BackendScheduleRevision>(`${wf}/schedule/revisions/${id}`),
   createActivity: (tenantId: string, projectId: string, body: ActivityBody) =>
     api.post<BackendActivity>(`${wf}/activities/`, { tenantId, projectId, ...body }),
   updateActivity: (id: string, body: ActivityBody) => api.put<BackendActivity>(`${wf}/activities/${id}`, body),
-  setActualProgress: (id: string, actualProgress: number) => api.put<BackendActivity>(`${wf}/activities/${id}/actual-progress`, { actualProgress }),
   deleteActivity: (id: string, withSubActivities: boolean) => api.delete<void>(`${wf}/activities/${id}${withSubActivities ? '?withSubActivities=true' : ''}`),
   setPredecessor: (tenantId: string, projectId: string, successorActivityId: string, predecessorActivityId: string | null, type: number, lagDays: number) =>
     api.put<BackendDependencyLink[]>(`${wf}/dependencies/predecessor`, { tenantId, projectId, successorActivityId, predecessorActivityId, type, lagDays }),
