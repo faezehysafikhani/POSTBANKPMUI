@@ -103,9 +103,9 @@ export const GOVERNANCE_OPERATIONS: Table = {
   saveWorkflow: op('save', { title: 'در حال ذخیره زنجیره‌های تأیید...' }),
   setWorkflowEnabled: op('status'),
   applyWorkflowDefaults: op('save', { title: 'در حال اعمال تنظیمات استاندارد...' }),
-  saveProjectWorkflow: op('save', { title: 'در حال ذخیره زنجیره‌ی تأیید پروژه...' }),
   saveSwitches: op('save'),
-  saveProjectSettings: op('save'),
+  // The settings screen's one save: one processing screen and one notice for every section it changed.
+  updateProjectSettings: op('save', { title: 'در حال به‌روزرسانی تنظیمات پروژه...', successMessage: 'تنظیمات پروژه با موفقیت به‌روزرسانی شد.' }),
   // The hand-over screens word their own result (after the assignee is changed too).
   delegate: op('submit', { title: 'در حال واگذاری کار...', successMessage: false }),
   endDelegation: op('update', { title: 'در حال لغو واگذاری...', successMessage: false })

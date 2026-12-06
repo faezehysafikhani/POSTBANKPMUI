@@ -36,3 +36,12 @@ GUIDs there are. One page + one active element + one selected entity + one neede
 | (fallback) details of pending projects only | `ProjectsContext.ensureForApprovals` + `POST …/approval-center/pending-projects` |
 
 Run `npm run check:fetch-patterns` and `npm run test:unit` before pushing.
+
+## Project settings: one form, one save
+
+The settings of a project (approval chains, sections and contract/invoice access, weighting) are ONE draft held by the settings tab
+(`ProjectSettingsTab`, kept by the page while the person moves between tabs). Editing sends nothing. The toolbar's «به‌روزرسانی پروژه» sends
+`PUT /api/project-management/projects/{id}/settings` once, with only the sections that changed; the backend checks every section, then
+saves all of them in one transaction (or none). The answer replaces the local state - no re-read, no plan/registers/contracts reload.
+No section has a save button of its own; `e2e/project-settings-regression.cjs` and `services/networkContract.test.ts` guard this.
+

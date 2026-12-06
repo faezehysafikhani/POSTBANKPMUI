@@ -5,7 +5,7 @@ import type { BackendPlan, BackendScheduleRevision, SaveScheduleChangesBody, Sav
 import { approvals } from '../services/backend/registers';
 import {
   backendTaskStatusOf, dependencyCode, toActivityBody, toTaskBody, toUiPlan, toUiProgressFigures, toUiSnapshot, toUiSnapshotActivities,
-  toWaterfallSettingsBody
+  toWaterfallSettingsBody, toUiWeighting
 } from '../services/backend/planningMappers';
 import { loadPlanning } from '../services/backend/planningLoad';
 import type { People } from '../services/backend/registerMappers';
@@ -133,6 +133,9 @@ export function createPlanningOps(deps: PlanningDeps) {
     /** A direct correction of how much is done (no report, no approval). */
     setActivityActualProgress: async (projectId: string, activityId: string, progress: number): Promise<ProjectOutcome> =>
       settle(projectId, await waterfall.setActualProgress(activityId, Math.round(Math.min(100, Math.max(0, progress)) * 100) / 100)),
+
+    /** The weighting settings the backend answered with (saved together with the project's other settings): shown at once, nothing is requested. */
+    applyWaterfallSettings: (projectId: string, saved: Parameters<typeof toUiWeighting>[0]): void => deps.patchProject(projectId, toUiWeighting(saved)),
 
     /** Saves the project's weighting mode, factors and planned-progress mode. */
     saveWaterfallSettings: async (projectId: string, settings: Partial<Project>): Promise<ProjectOutcome> => {

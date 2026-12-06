@@ -9,10 +9,10 @@ import { useAuth } from './AuthContext';
 import { useProjects } from './ProjectsContext';
 import type { ProjectOutcome } from './ProjectsContext';
 import {
-  approvalInboxApi, BackendDelegatedItemType, delegationApi, governanceApi, workflowSettingsApi
+  approvalInboxApi, BackendDelegatedItemType, delegationApi, governanceApi, projectSettingsApi, workflowSettingsApi
 } from '../services/backend/governance';
 import type {
-  BackendAccessMatrix, BackendItemDelegation, BackendWorkflowGroup, BackendWorkflowStep
+  BackendAccessMatrix, BackendItemDelegation, BackendProjectSettings, BackendProjectSettingsPatch, BackendWorkflowGroup, BackendWorkflowStep
 } from '../services/backend/governance';
 import type { BackendInstance } from '../services/backend/registers';
 import { BackendInstanceStatus } from '../services/backend/registers';
@@ -33,6 +33,13 @@ export interface ProjectGovernanceView {
   enabledTabs?: string[];
   contractPermissions: ProjectContractPermissions;
   invoicePermissions: ProjectInvoicePermissions;
+}
+
+export interface ProjectSettingsPatch {
+  /** The kinds of thing whose chain changed, and the project's chains as edited (only the changed kinds are sent). */
+  workflow?: { changed: WorkflowEntityType[]; view: ProjectWorkflowView };
+  sections?: ProjectGovernanceView;
+  weighting?: Omit<NonNullable<BackendProjectSettings['weighting']>, 'projectId' | 'isDefault'>;
 }
 
 export interface ProjectWorkflowView {
@@ -71,7 +78,6 @@ interface GovernanceState {
   setWorkflowEnabled: (entity: WorkflowEntityType, enabled: boolean) => Promise<ProjectOutcome>;
   applyWorkflowDefaults: () => Promise<ProjectOutcome>;
   loadProjectWorkflow: (projectId: string) => Promise<ProjectWorkflowView | null>;
-  saveProjectWorkflow: (projectId: string, view: ProjectWorkflowView) => Promise<ProjectOutcome>;
 
   /** The organisation's switches. */
   visibility: VisibilitySettings;
@@ -81,7 +87,11 @@ interface GovernanceState {
   projectSettings: Map<string, ProjectGovernanceView>;
   /** A project's settings; one nobody has changed has every section and the backend's default access. */
   settingsOf: (projectId: string) => ProjectGovernanceView;
-  saveProjectSettings: (projectId: string, settings: ProjectGovernanceView) => Promise<ProjectOutcome>;
+  /**
+   * Saves what changed in a project's settings - approval chains, sections and access, weighting - in ONE request. Only the parts given are
+   * sent; the backend checks all of them and saves all or none. What it answers is applied here (no second read).
+   */
+  updateProjectSettings: (projectId: string, patch: ProjectSettingsPatch) => Promise<ProjectOutcome & { workflow?: ProjectWorkflowView; weighting?: NonNullable<BackendProjectSettings['weighting']> }>;
 
   delegations: Delegation[];
   delegate: (type: Delegation['type'], itemId: string, projectId: string | undefined, delegateeId: string) => Promise<ProjectOutcome>;
@@ -358,27 +368,6 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
       return { custom, settings: toSettings(result.value, g => (g.isConfigured ? g.steps : g.defaultSteps)) };
     },
 
-    saveProjectWorkflow: async (projectId, view) => {
-      const current = await workflowSettingsApi.groups(projectId);
-      if (!current.ok) return fail(current.error?.message, current.error?.code);
-      for (const key of WORKFLOW_ENTITIES) {
-        const custom = TABS_OF_ENTITY[key].some(tab => view.custom[tab] === true);
-        const wasCustom = !!current.value?.find(g => g.key === key)?.isCustom;
-        // fetch-ok: save of the chains the user edited (a write, one per edited group)
-        if (custom) {
-          // fetch-ok: save of the chains the user edited (a write, one per edited group)
-          const saved = await workflowSettingsApi.saveProject(projectId, key, (view.settings[key] ?? []).map(stepOf));
-          // fetch-ok: save of the chains the user edited (a write, one per edited group)
-          if (!saved.ok) return fail(saved.error?.message, saved.error?.code);
-        } else if (wasCustom) {
-          // fetch-ok: save of the chains the user edited (a write, one per edited group)
-          const reset = await workflowSettingsApi.resetProject(projectId, key);
-          if (!reset.ok) return fail(reset.error?.message, reset.error?.code);
-        }
-      }
-      return { ok: true };
-    },
-
     visibility,
     allowApprovedProgress,
     saveSwitches: async (nextVisibility, nextAllow) => {
@@ -397,15 +386,38 @@ export const GovernanceProvider = ({ children }: { children: React.ReactNode }) 
 
     projectSettings,
     settingsOf: projectId => projectSettings.get(projectId) ?? { enabledTabs: undefined, contractPermissions: DEFAULT_ACCESS, invoicePermissions: DEFAULT_ACCESS },
-    saveProjectSettings: async (projectId, settings) => {
-      const saved = await governanceApi.saveProjectSettings(projectId, {
-        enabledTabs: settings.enabledTabs ?? null,
-        contractAccess: fromMatrix(settings.contractPermissions),
-        invoiceAccess: fromMatrix(settings.invoicePermissions)
-      });
-      if (!saved.ok) return fail(saved.error?.message, saved.error?.code);
-      await loadOneProjectSettings(projectId);
-      return { ok: true };
+    updateProjectSettings: async (projectId, patch) => {
+      const body: BackendProjectSettingsPatch = {};
+      if (patch.workflow) {
+        const { changed, view } = patch.workflow;
+        body.workflow = { groups: changed.map(key => ({
+          groupKey: key,
+          // Its own chain when any of its tabs is set to the project's own; otherwise it follows the organisation's again.
+          steps: TABS_OF_ENTITY[key].some(tab => view.custom[tab] === true) ? (view.settings[key] ?? []).map(stepOf) : null
+        })) };
+      }
+      if (patch.sections) body.sections = {
+        enabledTabs: patch.sections.enabledTabs ?? null,
+        contractAccess: fromMatrix(patch.sections.contractPermissions),
+        invoiceAccess: fromMatrix(patch.sections.invoicePermissions)
+      };
+      if (patch.weighting) body.weighting = patch.weighting;
+      const saved = await projectSettingsApi.update(projectId, body);
+      if (!saved.ok || !saved.value) return fail(saved.error?.message, saved.error?.code);
+      const answer = saved.value;
+      // The answer is the new state: shown as it is, nothing is read again.
+      if (answer.sections) {
+        const p = answer.sections;
+        setProjectSettings(previous => new Map(previous).set(p.projectId, {
+          enabledTabs: p.enabledTabs ?? undefined, contractPermissions: toMatrix(p.contractAccess), invoicePermissions: toMatrix(p.invoiceAccess)
+        }));
+      }
+      const custom: Record<string, boolean> = {};
+      const workflowView = answer.workflow ? ((): ProjectWorkflowView => {
+        for (const key of WORKFLOW_ENTITIES) for (const tab of TABS_OF_ENTITY[key]) custom[tab] = !!answer.workflow!.find(g => g.key === key)?.isCustom;
+        return { custom, settings: toSettings(answer.workflow!, g => (g.isConfigured ? g.steps : g.defaultSteps)) };
+      })() : undefined;
+      return { ok: true, workflow: workflowView, weighting: answer.weighting ?? undefined };
     },
 
     delegations,

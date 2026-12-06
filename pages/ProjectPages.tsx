@@ -21,6 +21,8 @@ import { useGovernance } from '../directory/GovernanceContext';
 import type { RegisterKind } from '../services/backend/registers';
 import { getRuntimeUnitTree } from '../services/backend/runtimeDirectory';
 import { projectErrorText } from '../services/backend/errors';
+import { toUiWeighting } from '../services/backend/planningMappers';
+import { invalidateReads } from '../services/readCache';
 import { pickCalendar, getISODateString, getISODateTimeString, enrichProjectWithProgress, calculateScheduleTreeAndProgress, formatDate, toPersianDigits, getUnitLevel1And2, exportDashboardToLandscapePdf, isActiveProject } from '../utils';
 import { OrgChartModal, ProjectHistoryModal, ActionHistoryModal, RiskModal, StakeholderModal, StatusUpdateModal, DelayReasonModal, DocumentModal } from '../components/Modals';
 import type { SaveMode } from '../components/Modals';
@@ -206,6 +208,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
         return () => window.removeEventListener('beforeunload', warn);
     }, [scheduleDirty]);
     const settingsSaveRef = useRef<(() => Promise<void> | void) | null>(null);
+    const [savingSettings, setSavingSettings] = useState(false);
     // One definition, the backend's: the project's first charter is approved (see services/projectReadiness).
     const operational = isProjectOperational(projectData);
     // The project's settings edited on screen and not saved (kept here so changing tab, or the charter getting its id, loses nothing).
@@ -574,11 +577,14 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
     const handleApproveDocument = (id: string, comment?: string) => void decide('document')(id, true, comment);
     const handleRejectDocument = (id: string, comment?: string) => void decide('document')(id, false, comment);
     const handleDownloadDocument = (doc: ProjectDocument) => void runChange(() => registers.downloadDocument(doc));
-    // How activities are weighed and planned progress is read is the backend's setting for the project (its sections and approval chains are saved by the settings tab itself).
-    const handleSaveSettings = async (settings: Partial<Project>) => {
-        if (!(await runChange(projectId => registers.saveWaterfallSettings(projectId, settings))))
+    // The settings tab saves everything it changed in ONE request (its notice included). The weighting the backend answered with is shown at once;
+    // the plan (its weights and progress follow the weighting) is read again only when the schedule tab is next opened.
+    const handleWeightingSaved = (saved: Parameters<typeof toUiWeighting>[0]) => {
+        if (!projectData.id)
             return;
-        setInfoModal({ title: t('updateProject'), message: t('projectUpdatedSuccess') });
+        registers.applyWaterfallSettings(projectData.id, saved);
+        setProjectData(prev => ({ ...prev, ...toUiWeighting(saved) }));
+        invalidateReads('/schedule/plan');
     };
     const handleSaveTeam = (ids: number[]) => {
         setProjectData(prev => ({ ...prev, teamMemberIds: ids }));
@@ -866,7 +872,8 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
                         project: projectData as Project,
                         calendar: projectCalendar,
                         activities: processedSchedule,
-                        onSaveSettings: handleSaveSettings,
+                        onWeightingSaved: handleWeightingSaved,
+                        onSavingChange: setSavingSettings,
                         scheduleSnapshots: projectData.scheduleSnapshots || [],
                         onSaveSnapshot: handleSaveSnapshot,
                         onDeleteSnapshot: handleDeleteSnapshot,
@@ -1035,7 +1042,7 @@ export const ProjectDetailsPage = ({ formActions, projectType, users, onNavigate
             own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void scheduleSaveRef.current?.(), busy: savingSchedule });
         }
         else if (activeTab === 'settings' && projectData.type === 'waterfall' && mayIn('Projects.Edit')) {
-            own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void settingsSaveRef.current?.() });
+            own.push({ key: 'save', kind: 'save', icon: 'save', title: t('updateProject'), onClick: () => void settingsSaveRef.current?.(), busy: savingSettings });
         }
         const sendDrafts: ToolbarAction[] = [];
         // A register tab's saved drafts are sent for approval together (each one as its own request, in order; the first refusal stops and is shown).

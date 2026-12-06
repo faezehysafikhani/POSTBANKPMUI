@@ -8,14 +8,15 @@ import {
 } from '../types';
 import { formatDate, toPersianDigits } from '../utils';
 import { DynamicWorkflowSettingsEditor } from './DynamicWorkflowSettingsEditor';
-import { emptyWorkflowSettings, TABS_OF_ENTITY, useGovernance } from '../directory/GovernanceContext';
+import { emptyWorkflowSettings, TABS_OF_ENTITY, useGovernance, WORKFLOW_ENTITIES } from '../directory/GovernanceContext';
+import { toWaterfallSettingsBody } from '../services/backend/planningMappers';
 
 import { ProjectAccessPanel } from './projectAccess/ProjectAccessPanel';
 import { isProjectOperational, LOCKED_TAB_MESSAGE } from '../services/projectReadiness';
 
 /**
  * The settings of a project as the person has them on screen. While the project does not exist on the backend yet (no id) - or has
- * unsaved edits - the page keeps this, so changing tab does not lose it. It is only ever saved by this tab's own save button.
+ * unsaved edits - the page keeps this, so changing tab does not lose it. It is saved only by the toolbar's «به‌روزرسانی پروژه», in one request, with every section together.
  */
 export interface SettingsDraft {
     weightingType: Project['weightingType'];
@@ -36,7 +37,8 @@ export const ProjectSettingsTab = ({
     project,
     calendar,
     activities,
-    onSaveSettings,
+    onWeightingSaved,
+    onSavingChange,
     scheduleSnapshots,
     onSaveSnapshot,
     onDeleteSnapshot,
@@ -51,7 +53,9 @@ export const ProjectSettingsTab = ({
     project: Project,
     calendar?: Calendar,
     activities?: ProjectActivity[],
-    onSaveSettings: (settings: Partial<Project>) => void,
+    /** The weighting the backend answered a save with: the page shows it at once (nothing is requested again). */
+    onWeightingSaved?: (saved: { weighting: number; timeFactor: number; costFactor: number; complexityFactor: number; plannedProgress: number }) => void,
+    onSavingChange?: (saving: boolean) => void,
     scheduleSnapshots: ScheduleSnapshot[],
     onSaveSnapshot: (name: string, type: 'Baseline' | 'Progress Information') => void,
     onDeleteSnapshot: (id: string) => void,
@@ -246,9 +250,22 @@ export const ProjectSettingsTab = ({
         }
     };
 
+    // The ONE save of this tab (the toolbar's «به‌روزرسانی پروژه»): every section is a part of the same draft, so what changed anywhere goes
+    // to the backend in a single request, and nothing is sent while the person is still editing.
+    const savingRef = useRef(false);
     const handleSave = async () => {
-        if (localWeightingType === 'combined' && totalWeightFactor !== 100) {
-            void appAlert(t('weightFactorsMustSum100'));
+        if (savingRef.current || !ready || baselineRef.current === null) return;
+        const before = JSON.parse(baselineRef.current);
+        const now = JSON.parse(currentSnapshot);
+        const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+        const weightingChanged = ['localWeightingType', 'localPlannedProgressType', 'timeWeightFactor', 'costWeightFactor', 'complexityWeightFactor'].some(k => !same(before[k], now[k]));
+        const sectionsChanged = ['localEnabledTabs', 'contractPermissions', 'invoicePermissions'].some(k => !same(before[k], now[k]));
+        const changedChains = WORKFLOW_ENTITIES.filter(key =>
+            !same(before.localCustomWorkflowSettings?.[key], now.localCustomWorkflowSettings?.[key])
+            || TABS_OF_ENTITY[key].some(tab => !!before.localTabWorkflows?.[tab] !== !!now.localTabWorkflows?.[tab]));
+        // Nothing changed: nothing is sent.
+        if (!weightingChanged && !sectionsChanged && changedChains.length === 0) {
+            void appAlert(isFa ? 'تغییری برای ذخیره وجود ندارد.' : 'There is nothing to save.');
             return;
         }
         // The project is not on the backend yet: nothing can be saved there (no request with an empty id, no hidden project). The edits are
@@ -259,22 +276,53 @@ export const ProjectSettingsTab = ({
                 : 'The project does not exist on the server yet, so the settings were NOT saved; they are kept on this page. Save the charter draft first, then save the settings here.');
             return;
         }
-        const failed = async (work: Promise<{ ok: boolean; message?: string }>) => {
-            const outcome = await work;
-            if (!outcome.ok) void appAlert(outcome.message || (isFa ? 'ذخیره انجام نشد.' : 'The settings could not be saved.'));
-            return !outcome.ok;
-        };
-        if (await failed(governance.saveProjectWorkflow(project.id, { custom: localTabWorkflows, settings: localCustomWorkflowSettings }))) return;
-        if (await failed(governance.saveProjectSettings(project.id, { enabledTabs: localEnabledTabs, contractPermissions, invoicePermissions }))) return;
-        baselineRef.current = currentSnapshot;
-        onDraftChange?.(null);
-        onSaveSettings({
-            weightingType: localWeightingType,
-            plannedProgressType: localPlannedProgressType,
-            timeWeightFactor,
-            costWeightFactor,
-            complexityWeightFactor
-        });
+        // Client-side checks of everything that changed, before any request. The message says which section is wrong and opens it.
+        if (weightingChanged && localWeightingType === 'combined' && totalWeightFactor !== 100) {
+            setExpandedSections(prev => ({ ...prev, weighting: true }));
+            void appAlert(`${isFa ? 'وزن‌دهی و محاسبه پیشرفت: ' : 'Weighting: '}${t('weightFactorsMustSum100')}`);
+            return;
+        }
+        for (const key of changedChains) {
+            if (!TABS_OF_ENTITY[key].some(tab => localTabWorkflows[tab] === true)) continue;
+            const bad = (localCustomWorkflowSettings[key] ?? []).find(stage => !String(stage.stageTitle ?? '').trim() || !String(stage.approverId ?? '').trim());
+            if (bad) {
+                setExpandedSections(prev => ({ ...prev, workflows: true }));
+                setActiveWorkflowEntity(key);
+                void appAlert(isFa ? 'گردش کار و تاییدات: عنوان و تأییدکننده‌ی همه‌ی مراحل را مشخص کنید.' : 'Workflows: every stage needs a title and an approver.');
+                return;
+            }
+        }
+        savingRef.current = true;
+        onSavingChange?.(true);
+        try {
+            const saved = await governance.updateProjectSettings(project.id, {
+                ...(changedChains.length ? { workflow: { changed: changedChains, view: { custom: localTabWorkflows, settings: localCustomWorkflowSettings } } } : {}),
+                ...(sectionsChanged ? { sections: { enabledTabs: localEnabledTabs, contractPermissions, invoicePermissions } } : {}),
+                ...(weightingChanged ? {
+                    weighting: toWaterfallSettingsBody({
+                        weightingType: localWeightingType, plannedProgressType: localPlannedProgressType,
+                        timeWeightFactor, costWeightFactor, complexityWeightFactor
+                    })
+                } : {})
+            });
+            // A failure keeps everything the person entered (the draft) and says why; nothing was saved.
+            if (!saved.ok) {
+                void appAlert(saved.message || (isFa ? 'ذخیره انجام نشد.' : 'The settings could not be saved.'));
+                return;
+            }
+            // What the backend answered is what is stored now: shown as it is (no second read).
+            if (saved.workflow) {
+                setLocalTabWorkflows(saved.workflow.custom);
+                setLocalCustomWorkflowSettings(saved.workflow.settings);
+            }
+            if (saved.weighting) onWeightingSaved?.(saved.weighting);
+            rebase();
+            onDraftChange?.(null);
+        }
+        finally {
+            savingRef.current = false;
+            onSavingChange?.(false);
+        }
     };
 
     if (saveRef) saveRef.current = handleSave;
@@ -388,14 +436,6 @@ export const ProjectSettingsTab = ({
                             `${t('totalWeightFactor')}: ${language === 'fa' ? toPersianDigits(totalWeightFactor) : totalWeightFactor}%`
                         )
                     )
-                ),
-                !isReadOnly && React.createElement("button", {
-                    onClick: handleSave,
-                    className: "save-btn",
-                    style: { marginTop: '1.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }
-                },
-                    React.createElement("span", { className: "material-symbols-outlined" }, "save"),
-                    t('save')
                 )
             )
         ),
@@ -465,15 +505,6 @@ export const ProjectSettingsTab = ({
                             tab.name
                         ))
                     )
-                ),
-
-                !isReadOnly && React.createElement("button", {
-                    onClick: handleSave,
-                    className: "save-btn",
-                    style: { marginTop: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem', alignSelf: 'flex-start' }
-                },
-                    React.createElement("span", { className: "material-symbols-outlined" }, "save"),
-                    t('save')
                 )
             )
         ),
@@ -680,15 +711,6 @@ export const ProjectSettingsTab = ({
                             })
                         )
                     )
-                ),
-
-                !isReadOnly && React.createElement("button", {
-                    onClick: handleSave,
-                    className: "save-btn",
-                    style: { marginTop: '0.25rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem', alignSelf: 'flex-start' }
-                },
-                    React.createElement("span", { className: "material-symbols-outlined" }, "save"),
-                    t('save')
                 )
             )
         ),

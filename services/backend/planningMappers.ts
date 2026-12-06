@@ -110,6 +110,18 @@ export function toUiPlan(plan: BackendPlan): PlanView {
   };
 }
 
+/** A project's weighting settings as the screens hold them (from the backend's answer to a save). */
+export function toUiWeighting(settings: { weighting: number; timeFactor: number; costFactor: number; complexityFactor: number; plannedProgress: number }):
+  Pick<Project, 'weightingType' | 'plannedProgressType' | 'timeWeightFactor' | 'costWeightFactor' | 'complexityWeightFactor'> {
+  return {
+    weightingType: WEIGHTING_BY_VALUE[settings.weighting] ?? 'manual',
+    plannedProgressType: PLANNED_BY_VALUE[settings.plannedProgress] === 'zero-hundred' ? 'zero-hundred' : 'continuous',
+    timeWeightFactor: settings.timeFactor,
+    costWeightFactor: settings.costFactor,
+    complexityWeightFactor: settings.complexityFactor
+  };
+}
+
 /** What the backend needs to store an activity. `weighting` decides whether the typed weight or the one worked out is the one to keep. */
 export function toActivityBody(activity: ProjectActivity, weighting: Project['weightingType']): ActivityBody {
   const isGroup = !!activity.isParent;

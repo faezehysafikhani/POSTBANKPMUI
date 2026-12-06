@@ -55,18 +55,31 @@ export const governanceApi = {
   saveSettings: (settings: BackendGovernanceSettings) => api.put<BackendGovernanceSettings>(`${gov}/settings`, settings),
   projectSettings: () => api.get<BackendProjectGovernance[]>(`${gov}/projects`),
   /** One project's sections and access settings - what an editor needs (never the whole organisation's list). */
-  projectSettingsOf: (projectId: string) => api.get<BackendProjectGovernance>(`${gov}/projects/${projectId}/settings`),
-  saveProjectSettings: (projectId: string, body: { enabledTabs: string[] | null; contractAccess: BackendAccessMatrix | null; invoiceAccess: BackendAccessMatrix | null }) =>
-    api.put<BackendProjectGovernance>(`${gov}/projects/${projectId}/settings`, body)
+  projectSettingsOf: (projectId: string) => api.get<BackendProjectGovernance>(`${gov}/projects/${projectId}/settings`)
+};
+
+/** Every setting of one project in ONE request; a section left out is not touched (the backend checks all of them, then saves all or none). */
+export interface BackendProjectSettingsPatch {
+  workflow?: { groups: { groupKey: string; steps: BackendWorkflowStep[] | null }[] };
+  sections?: { enabledTabs: string[] | null; contractAccess: BackendAccessMatrix | null; invoiceAccess: BackendAccessMatrix | null };
+  weighting?: { weighting: number; timeFactor: number; costFactor: number; complexityFactor: number; plannedProgress: number };
+}
+/** What the project's settings are now - only the sections that were in the request. */
+export interface BackendProjectSettings {
+  projectId: string;
+  workflow?: BackendWorkflowGroup[] | null;
+  sections?: BackendProjectGovernance | null;
+  weighting?: { projectId: string; weighting: number; timeFactor: number; costFactor: number; complexityFactor: number; plannedProgress: number; isDefault: boolean } | null;
+}
+export const projectSettingsApi = {
+  update: (projectId: string, patch: BackendProjectSettingsPatch) =>
+    api.put<BackendProjectSettings>(`/api/project-management/projects/${projectId}/settings`, patch)
 };
 
 export const workflowSettingsApi = {
   groups: (projectId?: string) => api.get<BackendWorkflowGroup[]>(`${wf}/settings${query({ projectId })}`),
   saveGeneral: (key: string, steps: BackendWorkflowStep[] | null) => api.put<BackendWorkflowGroup[]>(`${wf}/settings/${key}`, { steps }),
-  applyDefaults: () => api.post<BackendWorkflowGroup[]>(`${wf}/settings/apply-defaults`),
-  saveProject: (projectId: string, key: string, steps: BackendWorkflowStep[] | null) =>
-    api.put<BackendWorkflowGroup[]>(`${wf}/projects/${projectId}/settings/${key}`, { steps }),
-  resetProject: (projectId: string, key: string) => api.delete<BackendWorkflowGroup[]>(`${wf}/projects/${projectId}/settings/${key}`)
+  applyDefaults: () => api.post<BackendWorkflowGroup[]>(`${wf}/settings/apply-defaults`)
 };
 
 /** The approvals waiting for the signed-in user (their own, and those of the people they stand in for). */

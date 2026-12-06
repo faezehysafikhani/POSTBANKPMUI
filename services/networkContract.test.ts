@@ -67,10 +67,16 @@ test('code: opening a tab does not read the approvals inbox; only a possible sub
   assert.ok(page.includes('needsInboxRef'), 'the inbox is read on demand');
 });
 
-test('code: project settings are saved and read per project, never as the whole list', () => {
+test('code: project settings are read per project and saved in ONE request', () => {
   const gov = src('directory/GovernanceContext.tsx');
-  const save = gov.slice(gov.indexOf('saveProjectSettings: async'));
-  assert.ok(save.slice(0, 700).includes('loadOneProjectSettings(projectId)'));
+  assert.ok(gov.includes('loadOneProjectSettings'), 'read per project');
+  const update = gov.slice(gov.indexOf('updateProjectSettings: async'));
+  assert.ok(update.slice(0, 1800).includes('projectSettingsApi.update('), 'the save is one call');
+  assert.ok(!update.slice(0, 1800).includes('await governanceApi') && !update.slice(0, 1800).includes('workflowSettingsApi'), 'no section is saved on its own');
+  assert.ok(!gov.includes('saveProjectWorkflow') && !gov.includes('saveProjectSettings'), 'the per-section savers are gone');
+  const tab = src('components/ProjectSettingsTab.tsx');
+  assert.ok(!tab.includes('onClick: handleSave,'), 'no save button inside the settings sections');
+  assert.ok(!tab.includes('governance.saveProject'), 'the tab never saves a section by itself');
 });
 
 test('code: the project-roles probe asks the feature switch first instead of reading a 404 per project', () => {
