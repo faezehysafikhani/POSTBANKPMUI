@@ -41,14 +41,14 @@ if (!user || !password) { console.error('PM_USER and PM_PASSWORD are required');
   check(list().length === 1, `cold cache: the list is ONE request (${list().length})`);
   check(!cold.some(r => forbidden.test(r.path)), `cold cache: no project / directory / action / approval read (${cold.filter(r => forbidden.test(r.path)).map(r => r.path).join(', ') || 'none'})`);
   check(!cold.some(r => GUID.test(r.path)), `cold cache: nothing is asked for one id (${cold.filter(r => GUID.test(r.path)).map(r => r.path).join(', ') || 'none'})`);
-  const rows = await page.locator('.task-center-container tbody tr').count();
+  const rows = await page.locator('.task-center-container tr.tc-row').count();
   const answered = await page.evaluate(() => 0);
   check(rows > 0, `the page drew its rows (${rows})`);
 
   // 2. Drawing, folding, grouping and filtering send nothing.
   trace.length = 0;
-  await page.locator('.task-center-container .ac-group-header').first().click(); await page.waitForTimeout(300);
-  await page.locator('.task-center-container .ac-group-header').first().click(); await page.waitForTimeout(300);
+  await page.locator('.task-center-container .tc-group-header').first().click(); await page.waitForTimeout(300);
+  await page.locator('.task-center-container .tc-group-header').first().click(); await page.waitForTimeout(300);
   await page.locator('button[title="جمع کردن همه"], button[title="Collapse All"]').first().click().catch(() => {}); await page.waitForTimeout(300);
   await page.locator('button[title="باز کردن همه"], button[title="Expand All"]').first().click().catch(() => {}); await page.waitForTimeout(300);
   await page.locator('button[aria-label="گروه‌بندی"]').click(); await page.selectOption('#taskGroupByLevel1', 'project'); await page.selectOption('#taskGroupByLevel2', 'status'); await page.waitForTimeout(400);
@@ -58,7 +58,7 @@ if (!user || !password) { console.error('PM_USER and PM_PASSWORD are required');
 
   // 3. A detail asked for: only then something is read (and only for that item's project).
   trace.length = 0;
-  await page.locator('.task-center-container tbody tr').first().locator('button.action-icon.history').click(); await page.waitForTimeout(2500);
+  await page.locator('.task-center-container tr.tc-row').first().locator('.tc-icon-btn').first().click(); await page.waitForTimeout(2500);
   console.log('history requests:', trace.map(r => `${r.method} ${r.path}`).join(' | '));
   check(!trace.some(r => /task-center$/.test(r.path)), 'asking for a history does not read the list again');
   await page.keyboard.press('Escape'); await page.locator('.modal-close-button').first().click().catch(() => {}); await page.waitForTimeout(300);
@@ -76,7 +76,7 @@ if (!user || !password) { console.error('PM_USER and PM_PASSWORD are required');
 
   // 5. A change: its one write, then the list once.
   trace.length = 0;
-  const submit = page.locator('.task-center-container tbody tr:has(input[type=number]) button.submit-progress-btn:not([disabled])').first();
+  const submit = page.locator('.task-center-container tr.tc-row:has(input[type=number]) button.tc-primary:not([disabled])').first();
   if (await submit.count()) {
     await submit.click(); await page.waitForTimeout(500);
     await page.locator('.modal-content textarea, .modal-content input[type=text]').first().fill('e2e').catch(() => {});

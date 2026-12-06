@@ -47,14 +47,14 @@ export const reportContext = (
  * The per-activity «وضعیت تأیید» button. Hidden when the activity has no report that entered the workflow (a progress applied directly
  * has no request to show). The window itself reads the real workflow only when it is opened.
  */
-export const ProgressReportStatusButton = ({ report, projectId, projectName, activityName, responsibleName }: {
-  report: ProgressUpdate | undefined | null; projectId: string; projectName?: string; activityName: string; responsibleName?: string | null;
+export const ProgressReportStatusButton = ({ report, projectId, projectName, activityName, responsibleName, buttonClassName = 'action-icon' }: {
+  report: ProgressUpdate | undefined | null; projectId: string; projectName?: string; activityName: string; responsibleName?: string | null; buttonClassName?: string;
 }) => {
   if (!report || !report.hasWorkflow) return null;
   const state = reportStateOf(report);
   return (
     <span className={`prs-status prs-${state}`} title={REPORT_STATE_FA[state]} style={{ display: 'inline-flex', alignItems: 'center' }}>
-      <ApprovalStatusButton context={reportContext(report, { projectId, projectName, activityName, responsibleName })} className="action-icon" compact />
+      <ApprovalStatusButton context={reportContext(report, { projectId, projectName, activityName, responsibleName })} className={buttonClassName} compact />
     </span>
   );
 };

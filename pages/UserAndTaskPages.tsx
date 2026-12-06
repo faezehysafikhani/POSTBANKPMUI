@@ -488,88 +488,197 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
     const taskPriorityTranslations: Record<TaskPriority, TranslationKey> = {
         'Low': 'low', 'Medium': 'medium', 'High': 'high'
     };
-    // What the person responsible sees of an activity beyond the input: the weight, the planned and the last OFFICIAL progress, the comment of
-    // the last report and - when it was refused - the reason, with the shared approval-status button when the report entered the workflow.
-    const renderReportFacts = (task: any) => {
+    // ---- how the page looks (only the presentation: every handler, rule and request below is the one the page already had) ----
+    const fa = language === 'fa';
+    const numText = (v: number) => (fa ? toPersianDigits(Math.round(v * 100) / 100) : String(Math.round(v * 100) / 100));
+    const typeLabelOf = (item: TaskCenterItem) => item.originalType === 'waterfall' ? (fa ? 'آبشاری' : 'Waterfall')
+        : item.originalType === 'agile' ? (fa ? 'چابک' : 'Agile')
+            : item.originalType === 'risk_response' ? (fa ? 'پاسخ ریسک' : 'Risk Response') : (fa ? 'اقدام' : 'Action');
+    /** One state badge per row. An activity shows its workflow state (draft / sent to the person / waiting / approved / refused); the last APPROVED figure is a fact, shown below. */
+    const renderStateBadge = (item: TaskCenterItem) => {
+        const raw = item.rawItem;
+        const badge = (tone: 'gray' | 'blue' | 'amber' | 'green' | 'red', icon: string, text: string) => (
+            <span className={`tc-badge tc-${tone}`}><span className="material-symbols-outlined" aria-hidden="true">{icon}</span>{text}</span>);
+        if (item.originalType === 'waterfall') {
+            if (raw.activityStatus)
+                return <ActivityStatusBadge status={raw.activityStatus} testId="task-activity-status" />;
+            const sub = raw.submissionStatus as ProgressUpdateStatus | 'Unsubmitted';
+            return sub === 'Pending Approval' ? badge('amber', 'hourglass_top', t('pendingApproval'))
+                : sub === 'Approved' ? badge('green', 'check_circle', t('approved'))
+                    : sub === 'Rejected' ? badge('red', 'cancel', t('rejected')) : badge('gray', 'edit_note', t('unsubmitted'));
+        }
+        if (item.originalType === 'agile') {
+            const sub = raw.submissionStatus as ProgressUpdateStatus | 'Unsubmitted';
+            return sub === 'Unsubmitted' ? badge('gray', 'radio_button_unchecked', t(kanbanStatusTranslations[raw.status as KanbanStatus] || 'toDo'))
+                : sub === 'Pending Approval' ? badge('amber', 'hourglass_top', t('pendingApproval'))
+                    : sub === 'Approved' ? badge('green', 'check_circle', t('approved')) : badge('red', 'cancel', t('rejected'));
+        }
+        if (item.originalType === 'risk_response') {
+            return raw.isPending ? badge('amber', 'hourglass_top', fa ? 'در انتظار صحه گذاری' : 'Pending Verification')
+                : raw.status === 'Completed' ? badge('green', 'check_circle', t(workStatusTranslations['Completed']))
+                    : badge('gray', 'radio_button_unchecked', t(workStatusTranslations[raw.status as WorkStatus] || 'planning'));
+        }
+        return raw.isPending ? badge('amber', 'hourglass_top', t('pendingApproval'))
+            : raw.status === 'Completed' ? badge('green', 'check_circle', t(workStatusTranslations['Completed']))
+                : raw.status === 'In Progress' ? badge('blue', 'play_circle', t(workStatusTranslations['In Progress']))
+                    : badge('gray', 'radio_button_unchecked', t(workStatusTranslations[raw.status as WorkStatus] || 'planning'));
+    };
+    const reportOf = (task: any) => {
         const report = task.report as BackendTaskCenterReport | null;
-        const fa = language === 'fa';
-        const num = (v: number) => (fa ? toPersianDigits(Math.round(v * 100) / 100) : String(Math.round(v * 100) / 100));
-        const update = report ? {
+        if (!report)
+            return { report: null, update: null as ProgressUpdate | null };
+        const update = {
             id: report.id, activityId: task.id, projectId: task.projectId, submittedBy: '', submittedProgress: report.submittedProgress,
             officialProgressAtSubmission: undefined, submissionComment: report.comment ?? undefined, submissionDate: report.submittedAtUtc,
             status: report.status === 'PendingApproval' ? 'Pending Approval' : report.status === 'Rejected' ? 'Rejected' : 'Approved',
             reviewComment: report.rejectionReason ?? undefined, hasWorkflow: true
-        } as ProgressUpdate : null;
-        return React.createElement("div", { className: "task-report-facts", style: { display: 'flex', flexDirection: 'column', gap: '0.15rem', fontSize: '0.8rem' } },
-            task.activityStatus ? React.createElement("span", null, React.createElement(ActivityStatusBadge, { status: task.activityStatus, testId: 'task-activity-status' })) : null,
-            React.createElement("span", null, `${fa ? 'وزن' : 'Weight'}: ${num(task.weight ?? 0)} | ${fa ? 'پیشرفت برنامه‌ای' : 'Planned'}: ${num(task.plannedProgress ?? 0)}٪ | ${fa ? 'آخرین پیشرفت تأییدشده' : 'Last approved'}: ${num(task.actualProgress ?? 0)}٪`),
-            report && report.status === 'PendingApproval' ? React.createElement("span", null, `${fa ? 'پیشرفت ارسال‌شده (در انتظار تأیید)' : 'Submitted (pending)'}: ${num(report.submittedProgress)}٪`) : null,
-            report?.comment ? React.createElement("span", null, `${fa ? 'توضیح' : 'Comment'}: ${report.comment}`) : null,
-            report?.status === 'Rejected' && report.rejectionReason ? React.createElement("span", { style: { color: '#b91c1c' } }, `${fa ? 'دلیل رد' : 'Rejection reason'}: ${report.rejectionReason}`) : null,
-            update ? React.createElement(ProgressReportStatusButton, { report: update, projectId: task.projectId, projectName: task.projectName, activityName: task.name, responsibleName: currentUser?.username }) : null);
+        } as ProgressUpdate;
+        return { report, update };
     };
-    const renderSubgroupTable = (items: TaskCenterItem[]) => {
-        return React.createElement("div", { className: "table-responsive" }, React.createElement("table", { className: "tab-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", null, t('activityDescription')), React.createElement("th", null, language === 'fa' ? 'نوع / بخش' : 'Type / Tab'), React.createElement("th", null, language === 'fa' ? 'پروژه' : 'Project'), React.createElement("th", null, t('startDate')), React.createElement("th", null, t('endDate')), React.createElement("th", null, t('approver')), React.createElement("th", null, t('status')), React.createElement("th", null, t('actions')))), React.createElement("tbody", null, items.map(item => {
-            const isDelegatee = item.delegatedToMe;
-            let typeLabel = '';
-            if (item.originalType === 'waterfall')
-                typeLabel = language === 'fa' ? 'آبشاری' : 'Waterfall';
-            else if (item.originalType === 'agile')
-                typeLabel = language === 'fa' ? 'چابک' : 'Agile';
-            else if (item.originalType === 'risk_response')
-                typeLabel = language === 'fa' ? 'پاسخ ریسک' : 'Risk Response';
-            else
-                typeLabel = language === 'fa' ? 'اقدام' : 'Action';
-            return React.createElement("tr", { key: item.id }, React.createElement("td", null, item.title), React.createElement("td", null, React.createElement("span", { className: `badge ${item.originalType === 'risk_response' ? 'badge-warning' : 'badge-info'}`, style: { fontSize: '0.8rem', padding: '0.2rem 0.5rem' } }, typeLabel)), React.createElement("td", null, item.projectName), React.createElement("td", null, item.startDate ? formatDate(item.startDate, language) : '-'), React.createElement("td", null, item.endDate ? formatDate(item.endDate, language) : '-'), React.createElement("td", null, item.approverName), React.createElement("td", null, item.originalType === 'waterfall' ? (React.createElement("div", { style: { display: 'flex', flexDirection: 'column', gap: '0.25rem' } }, React.createElement("div", { className: "progress-input-wrapper" }, React.createElement("input", {
-                type: "number",
-                min: "0",
-                max: "100",
-                value: progressValues[item.rawItem.id] || 0,
-                onChange: (e) => handleProgressChange(item.rawItem.id, e.target.value),
-                disabled: item.rawItem.submissionStatus === 'Pending Approval'
-            }), React.createElement("span", null, "%")), React.createElement("span", { className: `status-badge ${statusClasses[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'status-unsubmitted'}` }, t(statusTranslations[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'unsubmitted')), renderReportFacts(item.rawItem))) : item.originalType === 'agile' ? (React.createElement("div", { className: "status-cell" }, React.createElement("span", { className: `status-badge ${statusClasses[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'status-unsubmitted'}` }, item.rawItem.submissionStatus === 'Unsubmitted' ? t(kanbanStatusTranslations[item.rawItem.status as KanbanStatus] || 'toDo') : t(statusTranslations[item.rawItem.submissionStatus as ProgressUpdateStatus | 'Unsubmitted'] || 'unsubmitted')))) : item.originalType === 'risk_response' ? (React.createElement("span", { className: `status-badge ${item.rawItem.isPending ? 'status-pending' : (item.rawItem.status === 'Completed' ? 'status-approved' : 'status-unsubmitted')}` }, item.rawItem.isPending ? (language === 'fa' ? 'در انتظار صحه گذاری' : 'Pending Verification') : t(workStatusTranslations[item.rawItem.status as WorkStatus] || 'planning'))) : (React.createElement("span", { className: `status-badge ${item.rawItem.isPending ? 'status-pending' : 'status-approved'}` }, item.rawItem.isPending ? t('pendingApproval') : t(workStatusTranslations[item.rawItem.status as WorkStatus] || 'planning')))), React.createElement("td", { className: "action-cell" },
-            // History button
-            React.createElement("button", {
-                onClick: () => void openHistory(item),
-                className: "action-icon history",
-                title: t('history')
-            } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "history")),
-            // Delegate button (for non-risk items)
-            item.originalType !== 'risk_response' && React.createElement("button", {
-                onClick: () => { directory.ensureAll(); setDelegationModalTask({ type: item.originalType as any, item: item.rawItem }); },
-                className: "action-icon",
-                title: t('delegate'),
-                disabled: isDelegatee
-            } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "assignment_ind")),
-            // Action execution button
-            item.originalType === 'waterfall' ? (React.createElement("button", {
-                onClick: () => handleSubmitClick(item.rawItem),
-                className: "submit-progress-btn",
-                disabled: item.rawItem.submissionStatus === 'Pending Approval'
-            } as React.HTMLAttributes<HTMLButtonElement>, t('submitForApproval'))) : item.originalType === 'agile' ? (React.createElement("button", {
-                onClick: () => handleAgileStatusChangeClick(item.rawItem),
-                className: "action-button",
-                disabled: item.rawItem.submissionStatus === 'Pending Approval' || item.rawItem.status === 'Done'
-            } as React.HTMLAttributes<HTMLButtonElement>, t('changeStatusAction'))) : item.originalType === 'risk_response' ? (React.createElement("button", {
-                onClick: () => setActionStatusUpdateModal({
-                    id: item.rawItem.id,
-                    title: item.title,
-                    status: item.rawItem.status || 'Planning',
-                    responsibleUserId: currentUser.id,
-                    projectId: item.projectId,
-                    isRiskResponse: true,
-                    riskId: item.rawItem.riskId
-                } as any),
-                className: "action-button",
-                style: { background: 'linear-gradient(135deg, #02c754 0%, #03a145 100%)', color: '#fff', border: 'none', padding: '0.35rem 0.75rem', borderRadius: '6px', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' },
-                disabled: item.rawItem.isPending || item.rawItem.status === 'Completed'
-            } as React.HTMLAttributes<HTMLButtonElement>, language === 'fa' ? 'ثبت وضعیت و ارسال به صحه‌گذاری' : 'Update & Submit for Verification')) : (React.createElement("button", {
-                onClick: () => setActionStatusUpdateModal(item.rawItem),
-                className: "action-button",
-                disabled: item.rawItem.isPending || item.rawItem.status === 'Completed'
-            } as React.HTMLAttributes<HTMLButtonElement>, t('changeStatusAction')))));
-        }))));
+    /** The second line of an activity: weight, planned progress, the last approved progress, what is waiting, the comment and - if refused - the reason. */
+    const renderFacts = (task: any) => {
+        const { report } = reportOf(task);
+        const fact = (icon: string, label: string, value: React.ReactNode, tone = '') => (
+            <span className={`tc-fact ${tone}`}><span className="material-symbols-outlined" aria-hidden="true">{icon}</span><span className="tc-fact-label">{label}:</span><strong>{value}</strong></span>);
+        return (<div className="tc-facts-list">
+            {fact('scale', fa ? 'وزن' : 'Weight', numText(task.weight ?? 0))}
+            {fact('event_note', fa ? 'پیشرفت برنامه‌ای' : 'Planned', `${numText(task.plannedProgress ?? 0)}٪`)}
+            {fact('verified', fa ? 'آخرین پیشرفت تأییدشده' : 'Last approved', `${numText(task.actualProgress ?? 0)}٪`)}
+            {report && report.status === 'PendingApproval' ? fact('hourglass_top', fa ? 'پیشرفت ارسال‌شده (در انتظار تأیید)' : 'Submitted (pending)', `${numText(report.submittedProgress)}٪`, 'tc-fact-amber') : null}
+            {report?.comment ? fact('chat_bubble', fa ? 'توضیحات' : 'Comment', report.comment, 'tc-fact-wide') : null}
+            {report?.status === 'Rejected' && report.rejectionReason ? fact('error', fa ? 'دلیل رد' : 'Rejection reason', report.rejectionReason, 'tc-fact-red tc-fact-wide') : null}
+        </div>);
     };
+    const renderProgressCell = (item: TaskCenterItem) => {
+        if (item.originalType !== 'waterfall')
+            return <span className="tc-muted">—</span>;
+        const id = item.rawItem.id;
+        const locked = item.rawItem.submissionStatus === 'Pending Approval';
+        return (<label className={`tc-progress${locked ? ' is-disabled' : ''}`}>
+            <input type="number" min="0" max="100" inputMode="numeric" value={progressValues[id] || 0} disabled={locked}
+                aria-label={fa ? `درصد پیشرفت واقعی ${item.title}` : `Actual progress of ${item.title}`}
+                onChange={e => handleProgressChange(id, e.target.value)} />
+            <span aria-hidden="true">%</span>
+        </label>);
+    };
+    const renderActions = (item: TaskCenterItem) => {
+        const raw = item.rawItem;
+        const { update } = item.originalType === 'waterfall' ? reportOf(raw) : { update: null };
+        const primary = (label: string, icon: string, onClick: () => void, disabled: boolean) => (
+            <button type="button" className="tc-btn tc-primary" onClick={onClick} disabled={disabled}><span className="material-symbols-outlined" aria-hidden="true">{icon}</span>{label}</button>);
+        return (<div className="tc-actions">
+            <button type="button" className="tc-icon-btn" title={t('history')} aria-label={t('history')} onClick={() => void openHistory(item)}>
+                <span className="material-symbols-outlined" aria-hidden="true">history</span></button>
+            {item.originalType !== 'risk_response' && (<button type="button" className="tc-icon-btn" title={t('delegate')} aria-label={t('delegate')} disabled={item.delegatedToMe}
+                onClick={() => { directory.ensureAll(); setDelegationModalTask({ type: item.originalType as any, item: raw }); }}>
+                <span className="material-symbols-outlined" aria-hidden="true">assignment_ind</span></button>)}
+            {update ? <ProgressReportStatusButton report={update} projectId={raw.projectId} projectName={raw.projectName} activityName={raw.name} responsibleName={currentUser?.username} buttonClassName="tc-icon-btn" /> : null}
+            {item.originalType === 'waterfall' ? primary(t('submitForApproval'), 'send', () => handleSubmitClick(raw), raw.submissionStatus === 'Pending Approval')
+                : item.originalType === 'agile' ? primary(t('changeStatusAction'), 'sync_alt', () => handleAgileStatusChangeClick(raw), raw.submissionStatus === 'Pending Approval' || raw.status === 'Done')
+                    : item.originalType === 'risk_response' ? primary(fa ? 'ثبت وضعیت و ارسال به صحه‌گذاری' : 'Update & Submit for Verification', 'sync_alt', () => setActionStatusUpdateModal({
+                        id: raw.id, title: item.title, status: raw.status || 'Planning', responsibleUserId: currentUser.id, projectId: item.projectId, isRiskResponse: true, riskId: raw.riskId
+                    } as any), raw.isPending || raw.status === 'Completed')
+                        : primary(t('changeStatusAction'), 'sync_alt', () => setActionStatusUpdateModal(raw), raw.isPending || raw.status === 'Completed')}
+        </div>);
+    };
+    const renderSubgroupTable = (items: TaskCenterItem[]) => (
+        <div className="tc-scroll">
+            <table className="tc-table">
+                <thead><tr>
+                    <th className="tc-c-title">{t('activityDescription')}</th>
+                    <th className="tc-c-type">{fa ? 'نوع / بخش' : 'Type / Tab'}</th>
+                    <th className="tc-c-project">{fa ? 'پروژه' : 'Project'}</th>
+                    <th className="tc-c-date">{t('startDate')}</th>
+                    <th className="tc-c-date">{t('endDate')}</th>
+                    <th className="tc-c-approver">{t('approver')}</th>
+                    <th className="tc-c-status">{t('status')}</th>
+                    <th className="tc-c-progress">{fa ? 'پیشرفت واقعی' : 'Actual progress'}</th>
+                    <th className="tc-c-actions">{t('actions')}</th>
+                </tr></thead>
+                {items.map(item => (
+                    <tbody key={item.id} className="tc-item">
+                        <tr className={`tc-row${item.originalType === 'waterfall' ? ' has-facts' : ''}`}>
+                            <td className="tc-c-title"><div className="tc-title" title={item.title}>{item.title}</div></td>
+                            <td><span className={`tc-type${item.originalType === 'risk_response' ? ' tc-type-warn' : ''}`}>{typeLabelOf(item)}</span></td>
+                            <td><div className="tc-clip" title={item.projectName}>{item.projectName}</div></td>
+                            <td><span className="tc-date">{item.startDate ? formatDate(item.startDate, language) : '-'}</span></td>
+                            <td><span className="tc-date">{item.endDate ? formatDate(item.endDate, language) : '-'}</span></td>
+                            <td><div className="tc-clip" title={item.approverName}>{item.approverName}</div></td>
+                            <td>{renderStateBadge(item)}</td>
+                            <td>{renderProgressCell(item)}</td>
+                            <td className="tc-c-actions">{renderActions(item)}</td>
+                        </tr>
+                        {item.originalType === 'waterfall' && (
+                            <tr className="tc-facts" aria-label={fa ? `اطلاعات تکمیلی ${item.title}` : `Details of ${item.title}`}>
+                                <td colSpan={9}>{renderFacts(item.rawItem)}</td>
+                            </tr>)}
+                    </tbody>))}
+            </table>
+        </div>);
+    const toggleKey = (e: React.KeyboardEvent, key: string) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleGroup(key);
+        }
+    };
+    const renderTaskList = () => {
+        if (!centre.data && !centre.failed)
+            return <div className="tc-state" role="status"><span className="material-symbols-outlined tc-spin" aria-hidden="true">progress_activity</span>{fa ? 'در حال دریافت وظایف…' : 'Loading tasks…'}</div>;
+        if (centre.failed)
+            return (<div className="tc-state tc-state-error" role="alert"><span className="material-symbols-outlined" aria-hidden="true">error</span>
+                {fa ? 'دریافت کارتابل وظایف انجام نشد.' : 'The task centre could not be loaded.'}
+                <button type="button" className="tc-btn" onClick={() => void loadCentre(true)}>{fa ? 'تلاش مجدد' : 'Retry'}</button></div>);
+        if (filteredTasks.length === 0)
+            return <div className="tc-state"><span className="material-symbols-outlined" aria-hidden="true">inbox</span>{t('noTasksAssigned')}</div>;
+        return (<div className="task-center-container tc-groups">
+            {groupedData.map(l1Group => {
+                const l1Key = `l1-${l1Group.key}`;
+                const isL1Open = isGroupOpen(l1Key);
+                return (<section key={l1Key} className="tc-group">
+                    <div className="tc-group-header" role="button" tabIndex={0} aria-expanded={isL1Open} onClick={() => toggleGroup(l1Key)} onKeyDown={e => toggleKey(e, l1Key)}>
+                        <span className="tc-group-title"><span className="material-symbols-outlined" aria-hidden="true">{isL1Open ? 'expand_less' : 'expand_more'}</span><span className="tc-group-name">{l1Group.label}</span></span>
+                        <span className="tc-count">{fa ? `${toPersianDigits(l1Group.totalCount)} مورد` : `${l1Group.totalCount} items`}</span>
+                    </div>
+                    {isL1Open && (<div className="tc-group-body">
+                        {l1Group.subgroups.map(subgroup => {
+                            const l2Key = `${l1Key}-l2-${subgroup.key}`;
+                            const isL2Open = isGroupOpen(l2Key);
+                            return (<div key={l2Key} className="tc-subgroup">
+                                {groupByLevel2 !== 'none' && (<div className={`tc-subgroup-header${isL2Open ? ' open' : ''}`} role="button" tabIndex={0} aria-expanded={isL2Open} onClick={() => toggleGroup(l2Key)} onKeyDown={e => toggleKey(e, l2Key)}>
+                                    <span className="tc-group-title"><span className="material-symbols-outlined" aria-hidden="true">{isL2Open ? 'expand_less' : 'expand_more'}</span><h4>{subgroup.label}</h4></span>
+                                    <span className="tc-subcount">{fa ? `${toPersianDigits(subgroup.count)} مورد` : `${subgroup.count} items`}</span>
+                                </div>)}
+                                {(groupByLevel2 === 'none' || isL2Open) && renderSubgroupTable(subgroup.items)}
+                            </div>);
+                        })}
+                    </div>)}
+                </section>);
+            })}
+        </div>);
+    };
+    const renderHeader = () => (
+        <header className="tc-header">
+            <div className="tc-title-block">
+                <span className="material-symbols-outlined tc-title-icon" aria-hidden="true">task_alt</span>
+                <div>
+                    <h2>{t('myTasks')}</h2>
+                    <p>{fa ? 'مشاهده، مدیریت و ارسال فعالیت‌های تحت مسئولیت من' : 'View, manage and submit the activities I am responsible for'}</p>
+                </div>
+            </div>
+            <div className="tc-toolbar" role="toolbar" aria-label={fa ? 'ابزارهای کارتابل' : 'Task centre tools'}>
+                <span className="tc-total" title={fa ? 'تعداد موارد' : 'Items'}>{fa ? `${toPersianDigits(filteredTasks.length)} مورد` : `${filteredTasks.length} items`}</span>
+                <button type="button" className={`tc-icon-btn${isFilterOpen ? ' active' : ''}`} title={fa ? 'فیلترها' : 'Filters'} aria-label={fa ? 'فیلترها' : 'Filters'} aria-expanded={isFilterOpen} onClick={() => setIsFilterOpen(!isFilterOpen)}>
+                    <span className="material-symbols-outlined" aria-hidden="true">filter_alt</span></button>
+                <button type="button" className={`tc-icon-btn${isGroupingOpen ? ' active' : ''}`} title={fa ? 'گروه‌بندی' : 'Grouping'} aria-label={fa ? 'گروه‌بندی' : 'Grouping'} aria-expanded={isGroupingOpen} onClick={() => setIsGroupingOpen(!isGroupingOpen)}>
+                    <span className="material-symbols-outlined" aria-hidden="true">schema</span></button>
+                <button type="button" className="tc-icon-btn" title={t('expandAll')} aria-label={t('expandAll')} onClick={handleExpandAll}>
+                    <span className="material-symbols-outlined" aria-hidden="true">unfold_more</span></button>
+                <button type="button" className="tc-icon-btn" title={t('collapseAll')} aria-label={t('collapseAll')} onClick={handleCollapseAll}>
+                    <span className="material-symbols-outlined" aria-hidden="true">unfold_less</span></button>
+                <button type="button" className="tc-btn" onClick={openMyDelegations}>
+                    <span className="material-symbols-outlined" aria-hidden="true">assignment_ind</span>{t('myDelegations')}</button>
+            </div>
+        </header>);
     // The risk's own record (read when its history is asked for) gives what the verification history window prints.
     const riskHistoryModalInfo = useMemo(() => {
         if (detail?.kind !== 'risk' || !detail.ready)
@@ -584,7 +693,7 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
             isRejected: risk?.verificationStatus === 'Rejected'
         };
     }, [detail, projects, language]);
-    return (React.createElement("div", { className: "content-container" }, submissionModalTask && (React.createElement(TaskSubmissionModal, {
+    return (React.createElement("div", { className: "content-container tc-page" }, submissionModalTask && (React.createElement(TaskSubmissionModal, {
         task: submissionModalTask,
         progress: progressValues[submissionModalTask.id] || 0,
         onSave: handleSaveSubmission,
@@ -647,22 +756,7 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
         users: users,
         onDeactivate: endHandOver
     })),
-    // PAGE HEADER WITH TOOLBAR
-    React.createElement("div", { className: "page-header" }, React.createElement("h2", null, t('myTasks')), React.createElement("div", { className: "page-header-actions" }, React.createElement("button", {
-        type: "button",
-        className: `filter-toggle-btn ${isFilterOpen ? 'active' : ''}`,
-        title: language === 'fa' ? 'فیلترها' : 'Filters',
-        "aria-label": language === 'fa' ? 'فیلترها' : 'Filters',
-        "aria-expanded": isFilterOpen,
-        onClick: () => setIsFilterOpen(!isFilterOpen)
-    }, React.createElement("span", { className: "material-symbols-outlined" }, "filter_alt")), React.createElement("button", {
-        type: "button",
-        className: `grouping-toggle-btn ${isGroupingOpen ? 'active' : ''}`,
-        title: language === 'fa' ? 'گروه‌بندی' : 'Grouping',
-        "aria-label": language === 'fa' ? 'گروه‌بندی' : 'Grouping',
-        "aria-expanded": isGroupingOpen,
-        onClick: () => setIsGroupingOpen(!isGroupingOpen)
-    }, React.createElement("span", { className: "material-symbols-outlined" }, "schema")), React.createElement("button", { onClick: handleExpandAll, className: "action-icon", title: t('expandAll') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "unfold_more")), React.createElement("button", { onClick: handleCollapseAll, className: "action-icon", title: t('collapseAll') } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "unfold_less")), React.createElement("button", { onClick: openMyDelegations, className: "action-button" } as React.HTMLAttributes<HTMLButtonElement>, React.createElement("span", { className: "material-symbols-outlined" }, "assignment_ind"), t('myDelegations')))),
+    renderHeader(),
     // FILTERS PANEL
     isFilterOpen && React.createElement("div", { className: "dashboard-filters portfolio-filters", style: { padding: '1rem', backgroundColor: 'var(--secondary-color)', marginBottom: '1rem', borderRadius: '8px', display: 'flex', flexWrap: 'wrap', gap: '1rem' } }, React.createElement("div", { className: "form-group" }, React.createElement("label", { htmlFor: "taskSearchFilter" }, language === 'fa' ? 'جستجوی عنوان / شرح' : 'Search Title / Description'), React.createElement("input", {
         type: "text",
@@ -688,22 +782,8 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
         id: "taskGroupByLevel2",
         value: groupByLevel2,
         onChange: e => setGroupByLevel2(e.target.value)
-    }, React.createElement("option", { value: "project" }, language === 'fa' ? 'نام پروژه' : 'Project Name'), React.createElement("option", { value: "type" }, language === 'fa' ? 'نوع (آبشاری، چابک، اقدام)' : 'Type (Waterfall, Agile, Action)'), React.createElement("option", { value: "status" }, language === 'fa' ? 'وضعیت' : 'Status'), React.createElement("option", { value: "priority" }, language === 'fa' ? 'اولویت' : 'Priority'), React.createElement("option", { value: "none" }, language === 'fa' ? 'بدون گروه‌بندی' : 'No Grouping')))), filteredTasks.length === 0 ? (React.createElement("div", { className: "placeholder-content" }, t('noTasksAssigned'))) : (React.createElement("div", { className: "task-center-container" }, groupedData.map(l1Group => {
-        const l1Key = `l1-${l1Group.key}`;
-        const isL1Open = isGroupOpen(l1Key);
-        return React.createElement("div", { key: l1Key, className: "project-group ac-group" }, React.createElement("h3", {
-            className: "project-group-header ac-group-header",
-            onClick: () => toggleGroup(l1Key),
-            "aria-expanded": isL1Open
-        } as React.HTMLAttributes<HTMLHeadingElement>, React.createElement("div", { className: "ac-group-title" }, React.createElement("span", { className: "material-symbols-outlined" }, isL1Open ? 'expand_less' : 'expand_more'), React.createElement("span", { className: "ac-group-name" }, l1Group.label)), React.createElement("span", { className: "pb-count ac-count" }, language === 'fa' ? `${toPersianDigits(l1Group.totalCount)} مورد` : `${l1Group.totalCount} items`)), isL1Open && React.createElement("div", { className: "ac-group-body" }, l1Group.subgroups.map(subgroup => {
-            const l2Key = `${l1Key}-l2-${subgroup.key}`;
-            const isL2Open = isGroupOpen(l2Key);
-            return React.createElement("div", { key: l2Key, className: "project-sub-group ac-subgroup" }, groupByLevel2 !== 'none' && React.createElement("div", {
-                onClick: () => toggleGroup(l2Key),
-                className: `ac-subgroup-header${isL2Open ? ' open' : ''}`
-            }, React.createElement("div", { className: "ac-group-title" }, React.createElement("span", { className: "material-symbols-outlined" }, isL2Open ? 'expand_less' : 'expand_more'), React.createElement("h4", null, subgroup.label)), React.createElement("span", { className: "pb-count ac-subcount" }, language === 'fa' ? `${toPersianDigits(subgroup.count)} مورد` : `${subgroup.count} items`)), (groupByLevel2 === 'none' || isL2Open) && renderSubgroupTable(subgroup.items));
-        })));
-    })))));
+    }, React.createElement("option", { value: "project" }, language === 'fa' ? 'نام پروژه' : 'Project Name'), React.createElement("option", { value: "type" }, language === 'fa' ? 'نوع (آبشاری، چابک، اقدام)' : 'Type (Waterfall, Agile, Action)'), React.createElement("option", { value: "status" }, language === 'fa' ? 'وضعیت' : 'Status'), React.createElement("option", { value: "priority" }, language === 'fa' ? 'اولویت' : 'Priority'), React.createElement("option", { value: "none" }, language === 'fa' ? 'بدون گروه‌بندی' : 'No Grouping')))), renderTaskList()
+    ));
 };
 // --- ApprovalCenterPage ---
 export const ApprovalCenterPage = ({ progressUpdates, projects, actions, users, currentUser, setApprovalCommentModalState, onNavigate, allProcessedActivities, setProjects }: {

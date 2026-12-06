@@ -37,3 +37,4 @@ import './styles/dashboard-fit.css';
 import './styles/sidebar-compact.css';
 import './styles/sidebar-badge.css';
 import './styles/approval-center.css';
+import './styles/task-center.css';
