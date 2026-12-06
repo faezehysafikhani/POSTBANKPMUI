@@ -70,3 +70,9 @@ No section has a save button of its own; `e2e/project-settings-regression.cjs` a
 - «ذخیره» keeps the draft; «ارسال» publishes it. The tab asks `GET schedule/publication` once on open and after each save/publish
   (status, last publish time, and the summary the confirmation window prints); nothing is asked per row.
 - The task centre reads the published schedule on the server; the screen does not combine draft and published data.
+
+## Activity status in the schedule
+
+The «وضعیت» column (and the badge in the task centre) shows the status the backend decides: `GET /schedule/activity-states?projectId=` answers for every activity of the
+project in ONE request (status, `hasUnpublishedChanges`, children summary for grouping activities). It is re-read after a save, a publish and whenever the progress-report
+register changes. The client never sets or computes a status; the labels and colours in `ActivityStatusBadge.tsx` only map the backend's names to words.

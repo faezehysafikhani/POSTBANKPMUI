@@ -1,7 +1,7 @@
 import { persianText } from '../tmpb/utils/errorMessages';
 import type { KanbanStatus, KanbanTask, ProgressUpdate, Project, ProjectActivity, ScheduleSnapshot } from '../types';
 import { agile, BackendBaselineKind, progressOverview, waterfall } from '../services/backend/planning';
-import type { BackendPlan, BackendScheduleRevision, BackendSchedulePublication, SaveScheduleChangesBody, SaveScheduleChangesResponse } from '../services/backend/planning';
+import type { BackendPlan, BackendScheduleRevision, BackendSchedulePublication, BackendActivityState, SaveScheduleChangesBody, SaveScheduleChangesResponse } from '../services/backend/planning';
 import { approvals } from '../services/backend/registers';
 import {
   backendTaskStatusOf, dependencyCode, toActivityBody, toTaskBody, toUiPlan, toUiProgressFigures, toUiSnapshot, toUiSnapshotActivities,
@@ -92,6 +92,12 @@ export function createPlanningOps(deps: PlanningDeps) {
     loadSchedulePublication: async (projectId: string): Promise<{ ok: boolean; publication?: BackendSchedulePublication; message?: string }> => {
       const loaded = await waterfall.schedulePublication(projectId);
       return loaded.ok && loaded.value ? { ok: true, publication: loaded.value } : { ok: false, message: persianText(loaded.error?.message) };
+    },
+
+    /** The status of every activity of the project, in one request (decided by the backend). */
+    loadActivityStates: async (projectId: string): Promise<{ ok: boolean; states?: BackendActivityState[] }> => {
+      const loaded = await waterfall.activityStates(projectId);
+      return loaded.ok && loaded.value ? { ok: true, states: loaded.value.activities } : { ok: false };
     },
 
     /** «ارسال»: publishes the last saved schedule to the people responsible (no approval is involved). */

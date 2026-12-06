@@ -6,8 +6,9 @@ import { pickCalendar, getISODateString, calculateScheduleTreeAndProgress, forma
 import { ActivityDetailsModal, GanttChartModal, WBSModal, ProgressChartModal, KanbanTaskModal, KanbanHistoryModal, TabItemHistoryModal, ApprovalCommentModal, ActionModal, AgileProgressChartModal } from './Modals';
 import { ProgressBar } from './Indicators';
 import { SchedulePublishModal } from './SchedulePublishModal';
-import type { BackendSchedulePublication } from '../services/backend/planning';
+import type { BackendSchedulePublication, BackendActivityState } from '../services/backend/planning';
 import { ProgressReportStatusButton, latestReportsByActivity } from './approvalStatus/ProgressReportStatus';
+import { ActivityStatusBadge, UnsentChangesMarker, ChildrenSummary } from './ActivityStatusBadge';
 import { MsProjectImportModal } from './MsProjectImportModal';
 import { MsProjectExportModal } from './MsProjectExportModal';
 import { createPortal } from 'react-dom';
@@ -1285,6 +1286,8 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
     const [loadFailure, setLoadFailure] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
     const [publication, setPublication] = useState<BackendSchedulePublication | null>(null);
+    // The status of every activity, from the backend (one request for the whole project); never decided here.
+    const [activityStates, setActivityStates] = useState<Map<string, BackendActivityState>>(new Map());
     const [publishPreview, setPublishPreview] = useState<BackendSchedulePublication | null>(null);
     const [publishing, setPublishing] = useState(false);
     const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({ "project-root": true });
@@ -1457,7 +1460,12 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         setDetailsModalActivity(null);
     };
     const loadPublication = useCallback(async (): Promise<BackendSchedulePublication | null> => {
-        const loaded = await registers.loadSchedulePublication(projectRef.current.id);
+        const [loaded, states] = await Promise.all([
+            registers.loadSchedulePublication(projectRef.current.id),
+            registers.loadActivityStates(projectRef.current.id),
+        ]);
+        if (states.ok && states.states)
+            setActivityStates(new Map(states.states.map(state => [state.activityId, state])));
         if (loaded.ok && loaded.publication) {
             setPublication(loaded.publication);
             return loaded.publication;
@@ -1502,7 +1510,9 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
         saveRef.current = saveSchedule;
     useEffect(() => () => { if (saveRef) saveRef.current = null; }, [saveRef]);
     // ---- publishing («ارسال»): the saved (draft) schedule is handed to the people responsible. Not an approval: nothing here starts a workflow.
-    useEffect(() => { void loadPublication(); }, [project.id, loadPublication]);
+    // Also when a report was sent or decided (the register of progress reports changed): the statuses are read again from the backend.
+    const progressUpdatesVersion = registers.progressUpdates;
+    useEffect(() => { void loadPublication(); }, [project.id, progressUpdatesVersion, loadPublication]);
     useEffect(() => { onPublishingChange?.(publishing); }, [publishing, onPublishingChange]);
     const requestPublish = useCallback(async (): Promise<boolean> => {
         if (publishing)
@@ -1642,7 +1652,11 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
                     React.createElement(ProgressBar, { value: task.plannedProgress || 0, type: 'planned' }) :
                     `${language === 'fa' ? toPersianDigits(Math.round(task.plannedProgress || 0)) : Math.round(task.plannedProgress || 0)}%`), React.createElement("td", null, task.id === 'project-root' ?
                     React.createElement(ProgressBar, { value: task.actualProgress || 0, type: 'actual' }) :
-                        `${language === 'fa' ? toPersianDigits(Math.round(task.actualProgress || 0)) : Math.round(task.actualProgress || 0)}%`), React.createElement("td", { className: "action-cell" }, task.id !== 'project-root' && React.createElement(Fragment, null, React.createElement("button", { onClick: () => setDetailsModalActivity(task), className: "action-icon", title: t('activityDetails') }, React.createElement("span", { className: "material-symbols-outlined" }, "info")), !task.isParent && React.createElement(ProgressReportStatusButton, { key: "report-status", report: reportsByActivity.get(task.id), projectId: project.id, projectName: project.name, activityName: task.name, responsibleName: teamMembers.find(m => m.id === task.assignedToId)?.username }), !structuralReadOnly && React.createElement("button", { onClick: () => handleAddActivity(task.id), className: "action-icon add-sub-item-icon", title: t('addSubActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "add_task")), !structuralReadOnly && React.createElement("button", { onClick: () => handleDeleteActivity(task.id), className: "action-icon delete", title: t('deleteActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "delete"))))));
+                        `${language === 'fa' ? toPersianDigits(Math.round(task.actualProgress || 0)) : Math.round(task.actualProgress || 0)}%`), React.createElement("td", { className: "status-cell", style: { whiteSpace: 'nowrap' } }, task.id !== 'project-root' && (() => {
+                    const state = activityStates.get(task.id);
+                    if (!state) return null;
+                    return React.createElement(Fragment, null, state.isGroup ? React.createElement(ChildrenSummary, { state }) : React.createElement(ActivityStatusBadge, { status: state.status }), state.hasUnpublishedChanges && state.isPublished ? React.createElement(UnsentChangesMarker, null) : null);
+                })()), React.createElement("td", { className: "action-cell" }, task.id !== 'project-root' && React.createElement(Fragment, null, React.createElement("button", { onClick: () => setDetailsModalActivity(task), className: "action-icon", title: t('activityDetails') }, React.createElement("span", { className: "material-symbols-outlined" }, "info")), !task.isParent && React.createElement(ProgressReportStatusButton, { key: "report-status", report: reportsByActivity.get(task.id), projectId: project.id, projectName: project.name, activityName: task.name, responsibleName: teamMembers.find(m => m.id === task.assignedToId)?.username }), !structuralReadOnly && React.createElement("button", { onClick: () => handleAddActivity(task.id), className: "action-icon add-sub-item-icon", title: t('addSubActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "add_task")), !structuralReadOnly && React.createElement("button", { onClick: () => handleDeleteActivity(task.id), className: "action-icon delete", title: t('deleteActivity') }, React.createElement("span", { className: "material-symbols-outlined" }, "delete"))))));
             if (isExpanded && task.children) {
                 // A following sibling keeps this branch running through the entire visible subtree.
                 if (depth > 0 && hasNextSibling)
@@ -1732,7 +1746,7 @@ export const ProjectScheduleTab = ({ project, users, calendars, isReadOnly = fal
             const lvl = parseInt(e.target.value, 10) || 1;
             handleWbsLevelChange(lvl);
         }
-    }, Array.from({ length: maxScheduleLevel }, (_, i) => i + 1).map(lvl => React.createElement("option", { key: lvl, value: lvl }, language === 'fa' ? `سطح ${toPersianDigits(lvl)}` : `Level ${lvl}`))))), !structuralReadOnly && React.createElement("div", { className: "toolbar-actions-right", style: { marginInlineStart: 'auto' } }, null)), React.createElement("div", { className: "schedule-table-container" }, React.createElement("table", { className: "schedule-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { className: "th-name" }, t('activityName')), React.createElement("th", { className: "th-short" }, t('durationDays')), React.createElement("th", { className: "th-date" }, t('startDate')), React.createElement("th", { className: "th-date" }, t('endDate')), React.createElement("th", { className: "th-weight" }, t('weight')), React.createElement("th", { className: "th-assign" }, t('assignedTo')), React.createElement("th", { className: "th-assign" }, language === 'fa' ? 'تایید‌کننده' : 'Approver'), React.createElement("th", { className: "th-progress" }, t('plannedPercent')), React.createElement("th", { className: "th-progress" }, t('actualPercent')), React.createElement("th", { className: "th-actions" }, t('actions')))), React.createElement("tbody", null, renderTaskRows())))));
+    }, Array.from({ length: maxScheduleLevel }, (_, i) => i + 1).map(lvl => React.createElement("option", { key: lvl, value: lvl }, language === 'fa' ? `سطح ${toPersianDigits(lvl)}` : `Level ${lvl}`))))), !structuralReadOnly && React.createElement("div", { className: "toolbar-actions-right", style: { marginInlineStart: 'auto' } }, null)), React.createElement("div", { className: "schedule-table-container" }, React.createElement("table", { className: "schedule-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { className: "th-name" }, t('activityName')), React.createElement("th", { className: "th-short" }, t('durationDays')), React.createElement("th", { className: "th-date" }, t('startDate')), React.createElement("th", { className: "th-date" }, t('endDate')), React.createElement("th", { className: "th-weight" }, t('weight')), React.createElement("th", { className: "th-assign" }, t('assignedTo')), React.createElement("th", { className: "th-assign" }, language === 'fa' ? 'تایید‌کننده' : 'Approver'), React.createElement("th", { className: "th-progress" }, t('plannedPercent')), React.createElement("th", { className: "th-progress" }, t('actualPercent')), React.createElement("th", { className: "th-status" }, 'وضعیت'), React.createElement("th", { className: "th-actions" }, t('actions')))), React.createElement("tbody", null, renderTaskRows())))));
 };
 export const ProjectKanbanTab = ({ project, users, progressUpdates, onAddKanbanStatusUpdate, isReadOnly = false }: {
     project: Project;

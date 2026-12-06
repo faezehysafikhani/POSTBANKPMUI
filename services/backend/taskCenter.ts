@@ -26,6 +26,8 @@ export interface BackendTaskCenterItem {
   plannedProgress?: number | null;
   /** The newest progress report of the activity (waterfall rows only). */
   report?: BackendTaskCenterReport | null;
+  /** The activity's status, decided by the backend (Assigned / PendingApproval / Approved / Rejected). */
+  activityStatus?: string | null;
 }
 
 export interface BackendTaskCenterReport {
@@ -73,6 +75,7 @@ export const toEnrichedActivity = (item: BackendTaskCenterItem): EnrichedTask =>
   weight: item.weight ?? 0,
   plannedProgress: item.plannedProgress ?? 0,
   report: item.report ?? null,
+  activityStatus: item.activityStatus ?? null,
   startDate: day(item.startDate) ?? '',
   endDate: day(item.endDate) ?? '',
   actualProgress: item.progress ?? 0,

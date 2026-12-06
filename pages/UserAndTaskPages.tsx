@@ -11,6 +11,7 @@ import { useActions } from '../directory/ActionsContext';
 import { approvals } from '../services/backend/registers';
 import { approvalCenterItemsApi, BackendApprovalCenterItem, BackendApprovalCenterItems } from '../services/backend/approvalStatus';
 import { ProgressReportStatusButton } from '../components/approvalStatus/ProgressReportStatus';
+import { ActivityStatusBadge } from '../components/ActivityStatusBadge';
 import { taskCenterApi, BackendTaskCenterReport, BackendTaskCenter, toEnrichedActivity, toEnrichedTask, toRowAction, uiResponseStatusOf } from '../services/backend/taskCenter';
 import { agile, waterfall } from '../services/backend/planning';
 import { actionsApi } from '../services/backend/actions';
@@ -499,6 +500,7 @@ export const TaskCenterPage = ({ projects, actions, users, currentUser, progress
             reviewComment: report.rejectionReason ?? undefined, hasWorkflow: true
         } as ProgressUpdate : null;
         return React.createElement("div", { className: "task-report-facts", style: { display: 'flex', flexDirection: 'column', gap: '0.15rem', fontSize: '0.8rem' } },
+            task.activityStatus ? React.createElement("span", null, React.createElement(ActivityStatusBadge, { status: task.activityStatus, testId: 'task-activity-status' })) : null,
             React.createElement("span", null, `${fa ? 'وزن' : 'Weight'}: ${num(task.weight ?? 0)} | ${fa ? 'پیشرفت برنامه‌ای' : 'Planned'}: ${num(task.plannedProgress ?? 0)}٪ | ${fa ? 'آخرین پیشرفت تأییدشده' : 'Last approved'}: ${num(task.actualProgress ?? 0)}٪`),
             report && report.status === 'PendingApproval' ? React.createElement("span", null, `${fa ? 'پیشرفت ارسال‌شده (در انتظار تأیید)' : 'Submitted (pending)'}: ${num(report.submittedProgress)}٪`) : null,
             report?.comment ? React.createElement("span", null, `${fa ? 'توضیح' : 'Comment'}: ${report.comment}`) : null,
